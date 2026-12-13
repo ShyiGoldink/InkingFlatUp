@@ -22,4 +22,4 @@ UI 层是场景中的一个层级，悬浮在最上层，分为动态 UI 组件�
 
 ## 加入我们
 
-联系邮箱：shyiwithqi@gamail.com
+联系邮箱：shyiwithqi@gmail.com
