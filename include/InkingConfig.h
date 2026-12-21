@@ -25,7 +25,7 @@ enum class ColorKey : unsigned int {
     Count,              // 哨兵
 };
 
-// 可选主题 | 生成器按同一顺序向 InkingConfig::kThemes 写入
+// 可选主题 | 生成器按同一顺序向 InkingConfig::_kThemes 写入
 enum class ThemeKey : unsigned int {
     ModernBrightPurple = 0,   // 默认主题
     Count,                    // 哨兵
@@ -91,9 +91,9 @@ private:
             },
         },
     };
-    static_assert(sizeof(kThemes) / sizeof(kThemes[0]) ==
+    static_assert(sizeof(_kThemes) / sizeof(_kThemes[0]) ==
                       static_cast<unsigned int>(ThemeKey::Count),
-                  "kThemes 项数与 ThemeKey 不一致");
+                  "_kThemes 项数与 ThemeKey 不一致");
 
     //当前主题下标（常量初始化为 0 = ModernBrightPurple；唯一切换入口是 SwitchTheme）
     inline static unsigned int _currentTheme = 0;
