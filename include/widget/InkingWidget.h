@@ -5,7 +5,6 @@
 #include <dataStruct/InkingAnchorData.h>
 #include <dataStruct/InkingShapeSpec.h>
 #include <dataStruct/InkingTransform.h>
-#include <drag/DragSpec.h>
 #include <input/CursorShape.h>
 #include <input/InkingKeyboardTarget.h>
 #include <input/InkingPointerHandler.h>
