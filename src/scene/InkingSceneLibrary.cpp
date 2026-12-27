@@ -1,4 +1,4 @@
-#include <scene/SceneLibrary.h>
+#include <scene/InkingSceneLibrary.h>
 
 #include <unordered_map>
 #include <utility>
