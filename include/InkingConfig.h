@@ -1,11 +1,22 @@
 #pragma once
 
-// 本头文件不依赖任何标准库头文件（无 <array> / <cstddef> / <cstdint>）：
-// - 颜色值用内建 unsigned int（本框架目标平台为 32 位 unsigned，即 AARRGGBB）
-// - 下标用内建 unsigned int（enum class 显式转）
-// - 颜色表用定长 C 数组，不再需要 std::array / std::size_t
-static_assert(sizeof(unsigned int) >= 4,
-              "InkingConfig 需要至少 32 位的 unsigned int 承载 AARRGGBB");
+/*
+请勿在本头文件中引入任何标准库，目的是为了减少此头文件的大小
+颜色值用内建 unsigned int（本框架目标平台为 32 位 unsigned，即 AARRGGBB）
+下标用内建 unsigned int（enum class 显式转）
+颜色表用定长 C 数组，不再需要 std::array / std::size_t
+*/
+
+//Tag的类型,只允许向后增加，或者改动增加的内容，不允许修改原生内容
+enum class Tag : unsigned int {
+    Window = 0,
+    Scene,
+    Component,
+    Field,
+    Void
+};
+
+static_assert(sizeof(unsigned int) >= 4,"InkingConfig 需要至少 32 位的 unsigned int 承载 AARRGGBB");
 
 // 颜色的具体配置 | 只允许在 Background 和 Count 之间追加/删除
 // 生成器（Golden）按同一顺序向每个主题的 colors 写入值
@@ -60,7 +71,6 @@ public:
         _currentTheme = index;
         return true;
     }
-
     static constexpr bool Borderless() noexcept { return _borderless; }
     static constexpr bool Transparent() noexcept { return _transparent; }
     static constexpr bool RoundedCorners() noexcept { return _roundedCorners; }
