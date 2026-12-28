@@ -45,25 +45,27 @@ public:
     // 沿父链向上寻找，直到找到Tag为Scene的场景，否则返回nullptr
     InkingScene* GetScene() const noexcept;
 
-    // 树与所有权
+    // 树：只回答"谁渲染谁、谁是谁的父亲"，与生命周期无关。
     // 父节点
     InkingWidget* GetParent() const noexcept;
-    // 直接子节点，本节点不负责子节点的生命周期
+    // 直接子节点，按挂接顺序排列。子节点的生命周期不一定由本节点负责。
     const std::vector<InkingWidget*>& GetChildren() const noexcept;
-    // 运行期挂子节点，传入的节点会作为本节点的子节点，会标脏重绘/命中烘培
-    InkingWidget* AddChild(std::unique_ptr<InkingWidget> child);
-    // 摘下一个由本节点拥有的子节点，把所有权交回调用方，不被绘制也不被命中，需要手动处理
-    std::unique_ptr<InkingWidget> RemoveChild(InkingWidget* child);
-    // 把本节点拥有的全部子节点摘下并销毁，并返回销毁了几个
-    std::size_t ClearChildren() noexcept;
-    // 本节点拥有几个子节点，是拥有的节点，不是全部的子节点。子节点分为拥有和借用
+    // 把 child 挂成本节点的子节点，不接管 child 的生命周期。child 为空、或挂上去父链会成环时返回 nullptr。
+    InkingWidget* AddChild(InkingWidget* child);
+    // 改变本节点的父亲，标结构脏、重绘脏与命中脏。成环时拒绝。
+    bool SetParent(InkingWidget* parent);
+
+    // 所有权：只回答"谁管生命周期"，与父子关系无关，不改结构、不标任何脏。
+    // 接管 child 的生命周期；child 仍留在原来的树上。入参基于右值引用成功才move，被拒绝时 child 仍归调用方
+    InkingWidget* OwnChild(std::unique_ptr<InkingWidget>&& child);
+    // 交回 child 的所有权；child 仍然挂在原来的树上、仍然被绘制与命中，
+    std::unique_ptr<InkingWidget> ReleaseOwnedChild(InkingWidget* child);
+    // 销毁本节点拥有的全部节点，返回销毁了几个；被销毁的节点会自己从树上摘掉。
+    std::size_t ClearOwnedChildren() noexcept;
+    // 本节点拥有几个节点。这是拥有的节点数，不是子节点数。
     std::size_t GetOwnedChildCount() const noexcept;
-    // 改变本节点的父亲，表重绘脏和命中脏
-    bool SetParent(InkingWidget* parent) noexcept;
-    // 如果父亲的子节点没有自己，那么把自己挂上去
-    void AttachToParentChildren() noexcept;
-    // 查询父亲的子节点中没有有自己
-    void DetachFromParentChildren() noexcept;
+    // 谁拥有本节点，没有拥有者时返回 nullptr。
+    InkingWidget* GetOwner() const noexcept;
 
     // 几何与定位
     // 只读：设计宽度
@@ -131,7 +133,7 @@ public:
     // 标重绘脏，基类自动调用，通常子类无需调用
     void MarkRepaintDirty() noexcept;
     // 标层级脏，需要场景参与重建层级和重建扁平绘制列表，通常子类无需调用；
-    void MarkHierachyDirty() noexcept;
+    void MarkHierarchyDirty() noexcept;
 
 protected:
     // 构造函数，只给子类调用
@@ -163,13 +165,27 @@ protected:
     // 尺寸为0时告警，不报错不崩溃，只是为了避免静默错误
     void WarnIfZeroSize(const char* moduleName) const;
 
+    // 树的双向链接由基类独占维护，不对外开放：
+    // 公开它们就能造出"_parent 指 A、A 的 _children 里却没有我"的半挂接态，
+    // 而定位走 _parent、绘制与命中走 _children，两边不一致会静默错。
+    // 如果父亲的子节点里还没有自己，把自己挂上去
+    void AttachToParentChildren() noexcept;
+    // 如果父亲的子节点里有自己，把自己摘下来
+    void DetachFromParentChildren() noexcept;
+    // 拥有者通知：node 即将析构，把它从本节点的拥有表里摘掉（不销毁、不动树）
+    void ForgetOwnedNode(InkingWidget* node) noexcept;
+
     // 数据成员
     // 自己的标识是什么
     Tag _tag = Tag::Void;
-    // 直接子节点，构造时登记，SetParent时搬家、析构时摘掉（非拥有）
+    // 直接子节点（树），构造时登记、SetParent时搬家、析构时摘掉。
+    // 这里的节点不一定由本节点拥有
     std::vector<InkingWidget*> _children;
-    // 由本节点拥有的子节点
+    // 由本节点拥有的节点（所有权），与 _children 互不蕴含
     std::vector<std::unique_ptr<InkingWidget>> _ownedChildren;
+    // 拥有本节点的节点，没有拥有者时为 nullptr。
+    // 节点析构时靠它把自己从拥有者的拥有表里摘掉，否则拥有者会二次销毁
+    InkingWidget* _owner = nullptr;
     // 兄弟间层级：同父下 z 越高画得越晚（越靠上）
     int _zIndex = 0;
     // 注册序号，构造时自动赋；只在 z 相同时决定先后
@@ -178,6 +194,8 @@ protected:
     bool _dirty = true;
     // 重绘脏：画面变了还没重绘（帧末消费）
     bool _repaintDirty = true;
+    // 结构脏：结构改变需要重建，只有InkingScene消费
+    bool _hierarchyDirty = true;
     // 命中脏安静了多少帧，攒够数量后清除命中脏，新标脏会归零
     int _hitQuietFrames = 0;
     // 绘制脏安静了多少帧，攒够数量后清除绘制脏，新标脏会归零

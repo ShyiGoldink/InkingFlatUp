@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <utility>
 
 namespace {
 
@@ -34,15 +35,53 @@ InkingWidget::InkingWidget(InkingWidget* parent, const InkingAnchorData& data,
       _zIndex(ClampZIndex(data.zIndex)),
       _registerOrder(NextRegisterOrder()) {
     AttachToParentChildren();
-    MarkHierachyDirty();
+    MarkHierarchyDirty();
 }
 
 InkingWidget::~InkingWidget() {
-    _ownedChildren.clear();
-    if (GetTag() != Tag::Scene) {
-        MarkHierachyDirty();
+    // 顺序要点：先把自己从树上摘干净，再销毁自己拥有的节点。
+    // 因为所有权与父子关系已解耦，"我拥有的节点"完全可能是"我的父节点"，
+    // 先销毁它的话，下面每一步都会踩到已死对象。
+
+    // 1. 本节点被别人拥有时，先让拥有者交出指针，
+    //    否则它稍后析构会对着一个已经销毁的对象再销毁一次。
+    if (_owner != nullptr) {
+        InkingWidget* owner = _owner;
+        _owner = nullptr;
+        owner->ForgetOwnedNode(this);
     }
+
+    // 2. 自己从父的子表里摘掉，并断掉父指针。
+    //    父不拥有本节点，父活着也不会替本节点收尾，只能自己走。
     DetachFromParentChildren();
+    _parent = nullptr;
+
+    // 3. 仍然挂在子树下的借用子节点必须清掉 _parent，
+    //    否则它们之后的 GetScene / GetAbsX / IsVisibleInTree 会访问已死对象。
+    //    先整体清空子表再逐个处理，避免 SetParent 回头改 _children 边遍历边失效。
+    const std::vector<InkingWidget*> survivors = _children;
+    _children.clear();
+    for (InkingWidget* child : survivors) {
+        if (child == nullptr) {
+            continue;
+        }
+        if (child->GetParent() == this) {
+            child->SetParent(nullptr);
+        } else {
+            // 半挂接态兜底：父指针不是本节点时没有正规入口可走，
+            // 直接断掉，至少不留悬垂父指针。
+            child->_parent = nullptr;
+        }
+    }
+
+    // 4. 销毁本节点拥有的节点。它们会自己从各自的树上摘掉，
+    //    不管挂在谁下面 —— 这一步可能递归到本节点的祖先，属正常。
+    ClearOwnedChildren();
+
+    // 5. 结构变了，通知场景重建（场景接入点尚未搬运，见 001 §3）。
+    if (GetTag() != Tag::Scene) {
+        MarkHierarchyDirty();
+    }
 }
 
 InkingScene* InkingWidget::GetScene() const noexcept {
@@ -64,17 +103,48 @@ const std::vector<InkingWidget*>& InkingWidget::GetChildren() const noexcept {
     return _children;
 }
 
-InkingWidget* InkingWidget::AddChild(std::unique_ptr<InkingWidget> child) {
+InkingWidget* InkingWidget::AddChild(InkingWidget* child) {
+    if (child == nullptr || child == this) {
+        return nullptr;
+    }
+    // 已经是本节点的子节点：什么都不做，也不用重复标脏。
+    if (child->GetParent() == this) {
+        return child;
+    }
+    // SetParent 内部已经做了成环检查，失败即父链会成环。
+    return child->SetParent(this) ? child : nullptr;
+}
+
+InkingWidget* InkingWidget::OwnChild(std::unique_ptr<InkingWidget>&& child) {
     if (child == nullptr) {
         return nullptr;
     }
     InkingWidget* raw = child.get();
+    if (raw == this) {
+        return nullptr;
+    }
+    // 一个节点只能有一个拥有者：已经有拥有者就拒绝，
+    // 否则两份 unique_ptr 会在各自析构时二次销毁。
+    if (raw->_owner != nullptr) {
+        return nullptr;
+    }
+    // 所有权成环会让这批节点永远无人销毁：从本节点沿拥有链向上找，
+    // 找到 raw 就说明 raw 已经（间接）拥有本节点。
+    for (const InkingWidget* node = this; node != nullptr;
+         node = node->_owner) {
+        if (node == raw) {
+            return nullptr;
+        }
+    }
+
+    raw->_owner = this;
     _ownedChildren.push_back(std::move(child));
-    raw->SetParent(this);
+    // 所有权变更不影响渲染也不影响命中：不碰树、不标任何脏。
     return raw;
 }
 
-std::unique_ptr<InkingWidget> InkingWidget::RemoveChild(InkingWidget* child) {
+std::unique_ptr<InkingWidget>
+InkingWidget::ReleaseOwnedChild(InkingWidget* child) {
     if (child == nullptr) {
         return nullptr;
     }
@@ -84,18 +154,22 @@ std::unique_ptr<InkingWidget> InkingWidget::RemoveChild(InkingWidget* child) {
         }
         std::unique_ptr<InkingWidget> taken = std::move(*it);
         _ownedChildren.erase(it);
-        taken->SetParent(nullptr);
+        taken->_owner = nullptr;
+        // 交回所有权不动树：节点仍然挂在原来的父下，仍然被绘制与命中。
         return taken;
     }
     return nullptr;
 }
 
-std::size_t InkingWidget::ClearChildren() noexcept {
+std::size_t InkingWidget::ClearOwnedChildren() noexcept {
     const std::size_t count = _ownedChildren.size();
-    while (!_ownedChildren.empty()) {
-        std::unique_ptr<InkingWidget> item = std::move(_ownedChildren.back());
-        _ownedChildren.pop_back();
-        item->SetParent(nullptr);
+    // 先整体搬走再销毁：销毁过程中子节点析构不会再回头改这个容器。
+    std::vector<std::unique_ptr<InkingWidget>> dying =
+        std::move(_ownedChildren);
+    _ownedChildren.clear();
+    for (std::unique_ptr<InkingWidget>& item : dying) {
+        // 摘掉反向指针：此刻起由本函数负责销毁，不必再通知拥有者。
+        item->_owner = nullptr;
         item.reset();
     }
     return count;
@@ -105,12 +179,39 @@ std::size_t InkingWidget::GetOwnedChildCount() const noexcept {
     return _ownedChildren.size();
 }
 
+InkingWidget* InkingWidget::GetOwner() const noexcept {
+    return _owner;
+}
+
+void InkingWidget::ForgetOwnedNode(InkingWidget* node) noexcept {
+    if (node == nullptr) {
+        return;
+    }
+    for (auto it = _ownedChildren.begin(); it != _ownedChildren.end(); ++it) {
+        if (it->get() != node) {
+            continue;
+        }
+        // 只交出指针、不销毁：node 正在析构途中，再销毁一次就是二次销毁。
+        it->release();
+        _ownedChildren.erase(it);
+        return;
+    }
+}
+
 bool InkingWidget::SetParent(InkingWidget* parent) noexcept {
     if (_parent == parent) {
         return false;
     }
+    // 成环检查：parent 不能是自己，也不能是自己的后代，
+    // 否则 GetScene / GetAbsX / IsVisibleInTree / ChainDepth 全部死循环。
+    for (const InkingWidget* node = parent; node != nullptr;
+         node = node->GetParent()) {
+        if (node == this) {
+            return false;
+        }
+    }
 
-    MarkHierachyDirty();
+    MarkHierarchyDirty();
     DetachFromParentChildren();
 
     _parent = parent;
@@ -124,9 +225,17 @@ bool InkingWidget::SetParent(InkingWidget* parent) noexcept {
 
 void InkingWidget::AttachToParentChildren() noexcept {
     InkingWidget* parent = GetParent();
-    if (parent != nullptr) {
-        parent->_children.push_back(this);
+    if (parent == nullptr) {
+        return;
     }
+    // 查重：重复挂会让同一个节点在父的子表里出现两次，
+    // 画两次、命中两次，析构时还只摘得掉一个。
+    for (InkingWidget* sibling : parent->_children) {
+        if (sibling == this) {
+            return;
+        }
+    }
+    parent->_children.push_back(this);
 }
 
 void InkingWidget::DetachFromParentChildren() noexcept {
@@ -135,12 +244,13 @@ void InkingWidget::DetachFromParentChildren() noexcept {
         return;
     }
     std::vector<InkingWidget*>& siblings = parent->_children;
-    for (std::size_t i = 0; i < siblings.size(); ++i) {
+    // 摘掉全部匹配项，不留悬垂指针。
+    for (std::size_t i = 0; i < siblings.size();) {
         if (siblings[i] == this) {
-            siblings.erase(siblings.begin()
-                           + static_cast<std::ptrdiff_t>(i));
-            return;
+            siblings.erase(siblings.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
         }
+        ++i;
     }
 }
 
@@ -360,14 +470,14 @@ void InkingWidget::MarkRepaintDirty() noexcept {
     _repaintQuietFrames = 0;
 }
 
-void InkingWidget::MarkHierachyDirty() noexcept {
+void InkingWidget::MarkHierarchyDirty() noexcept {
     // 结构脏由场景消费并重建扁平绘制列表；InkingScene 的接入点尚未搬运。
 }
 
 void InkingWidget::MarkStructureChanged() noexcept {
     MarkHitDirty();
     MarkRepaintDirty();
-    MarkHierachyDirty();
+    MarkHierarchyDirty();
 }
 
 void InkingWidget::onLogicTick(float /*deltaSeconds*/) {}
