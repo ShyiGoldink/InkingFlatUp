@@ -20,6 +20,8 @@ public:
     void PushTextInput(const std::string& text) noexcept { onTextInput(text); }
     //"在不在打字"变了
     void PushTypingChanged(bool typing) noexcept { onTypingChanged(typing); }
+    // 键盘焦点进出通知推送给目标
+    void PushFocusChanged(bool focused) noexcept { onFocusChanged(focused); }
 
 protected:
     // 按下某个键
