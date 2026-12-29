@@ -50,6 +50,10 @@ bool InkingComponent::IsHitPassThrough() const noexcept {
     return _hitPassThrough;
 }
 
+void InkingComponent::SetSingleFocus() {
+    onTreeBubble(InkingTreeBubble::SingleFocusRequest, this);
+}
+
 bool InkingComponent::SetDisplayTransform(
     const InkingTransformSpec& transform) noexcept {
     if (!AcceptsExternalTransform()) {

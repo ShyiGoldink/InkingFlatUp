@@ -44,6 +44,35 @@ bool UnderSubtreeOwner(InkingWidget* node) noexcept {
     return false;
 }
 
+bool InDrawList(const std::vector<InkingWidget*>& list, InkingWidget* node) noexcept {
+    if (node == nullptr) {
+        return false;
+    }
+    for (InkingWidget* item : list) {
+        if (item == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+InkingWidget* NearestBroadOwner(InkingWidget* node) noexcept {
+    for (InkingWidget* cur = node; cur != nullptr; cur = cur->GetParent()) {
+        if (cur->AcceptsBroadFocus()) {
+            return cur;
+        }
+    }
+    return nullptr;
+}
+
+InkingPointerHandler* PointerSink(InkingWidget* node) noexcept {
+    return dynamic_cast<InkingPointerHandler*>(node);
+}
+
+InkingKeyboardTarget* KeyboardSink(InkingWidget* node) noexcept {
+    return dynamic_cast<InkingKeyboardTarget*>(node);
+}
+
 }
 
 InkingScene::InkingScene(InkingWidget* parent, const InkingAnchorData& data)
@@ -151,6 +180,12 @@ void InkingScene::TickLogic(double fixedStepSeconds) {
     if (_rejected || _closed) {
         return;
     }
+    _longPressGesture.Configure(_longPressSeconds, _longPressSlop);
+    _longPressGesture.Step(
+        _pointerDown.primary, _pointerX, _pointerY,
+        _pressOrigin[InkingToIndex(InkingPointerButton::Primary)].x,
+        _pressOrigin[InkingToIndex(InkingPointerButton::Primary)].y,
+        _pointerSource, static_cast<float>(fixedStepSeconds));
     onTick(fixedStepSeconds);
     sortDrawList();
     const std::uint64_t generation = _structureGeneration;
@@ -334,6 +369,7 @@ void InkingScene::onTreeBubble(InkingTreeBubble type, InkingWidget* source) noex
             ForgetNode(source);
             return;
         case InkingTreeBubble::SingleFocusRequest:
+            ApplySingleFocusInternal(source);
             return;
     }
 }
@@ -514,4 +550,383 @@ bool InkingScene::SetField(InkingField* field) {
 
 InkingField* InkingScene::GetField() const noexcept {
     return _field;
+}
+
+InkingWidget* InkingScene::FindDefaultBroadFocus() const noexcept {
+    const auto search = [](const auto& self,
+                           const std::vector<InkingWidget*>& children)
+        -> InkingWidget* {
+        for (InkingWidget* child : children) {
+            if (child == nullptr || !child->IsVisibleInTree()) {
+                continue;
+            }
+            if (child->AcceptsBroadFocus()) {
+                return child;
+            }
+            InkingWidget* deep = self(self, child->GetChildren());
+            if (deep != nullptr) {
+                return deep;
+            }
+        }
+        return nullptr;
+    };
+    return search(search, GetChildren());
+}
+
+void InkingScene::ApplySingleFocusInternal(InkingWidget* node) noexcept {
+    if (node == nullptr || _singleFocus == node) {
+        return;
+    }
+    InkingWidget* owner = NearestBroadOwner(node);
+    InkingWidget* newBroad = owner != nullptr ? owner : FindDefaultBroadFocus();
+    InkingWidget* old = _singleFocus;
+    _singleFocus = node;
+    if (old != nullptr) {
+        if (InkingKeyboardTarget* t = KeyboardSink(old)) {
+            t->PushFocusChanged(false);
+        }
+    }
+    if (_singleFocus == node) {
+        if (InkingKeyboardTarget* t = KeyboardSink(node)) {
+            t->PushFocusChanged(true);
+            t->PushTypingChanged(_keyboardState.IsTyping());
+        }
+        if (_singleFocus == node) {
+            _broadFocus = newBroad;
+        }
+    }
+}
+
+void InkingScene::ClearSingleFocusToDefault() noexcept {
+    InkingWidget* old = _singleFocus;
+    _singleFocus = nullptr;
+    if (old != nullptr) {
+        if (InkingKeyboardTarget* t = KeyboardSink(old)) {
+            t->PushFocusChanged(false);
+        }
+    }
+    _broadFocus = FindDefaultBroadFocus();
+}
+
+void InkingScene::UpdateBroadFocusFromHover(InkingWidget* hoveredNode) noexcept {
+    if (hoveredNode == nullptr) {
+        return;
+    }
+    InkingWidget* owner = NearestBroadOwner(hoveredNode);
+    if (owner != nullptr) {
+        _broadFocus = owner;
+    }
+}
+
+void InkingScene::_initFocus() {
+    _singleFocus = nullptr;
+    _broadFocus = FindDefaultBroadFocus();
+}
+
+void InkingScene::SetPointerState(float designX, float designY,
+                                  const InkingPointerDownState& down, bool inside,
+                                  InkingPointerSource source) noexcept {
+    if (down.primary && !_pointerDown.primary) {
+        _pointerSource = source;
+    }
+    for (std::size_t i = 0; i < InkingPointerButtonCount; ++i) {
+        const auto button = static_cast<InkingPointerButton>(i);
+        if (down.IsDown(button) && !_pointerDown.IsDown(button)) {
+            _pressOrigin[i] = InkingMousePoint{designX, designY};
+        }
+    }
+    const bool changed = (designX != _pointerX) || (designY != _pointerY)
+        || (down != _pointerDown) || (inside != _pointerInside);
+    _pointerX = designX;
+    _pointerY = designY;
+    _pointerDown = down;
+    _pointerInside = inside;
+    _effectiveDown = _pointerDown;
+    if (changed) {
+        _pointerDirty = true;
+    }
+}
+
+void InkingScene::SetPointerWheel(float deltaX, float deltaY) noexcept {
+    _wheelX += deltaX;
+    _wheelY += deltaY;
+}
+
+float InkingScene::GetPointerX() const noexcept { return _pointerX; }
+float InkingScene::GetPointerY() const noexcept { return _pointerY; }
+bool InkingScene::IsPointerDown() const noexcept { return _pointerDown.primary; }
+bool InkingScene::IsSecondaryPointerDown() const noexcept { return _effectiveDown.secondary; }
+const InkingPointerDownState& InkingScene::GetPointerDown() const noexcept { return _effectiveDown; }
+
+InkingMousePoint InkingScene::GetPressOrigin(InkingPointerButton button) const noexcept {
+    return _pressOrigin[InkingToIndex(button)];
+}
+
+bool InkingScene::IsPointerInside() const noexcept { return _pointerInside; }
+float InkingScene::GetPointerWheelX() const noexcept { return _wheelX; }
+float InkingScene::GetPointerWheelY() const noexcept { return _wheelY; }
+
+InkingWidget* InkingScene::GetPressedNode() const noexcept {
+    return _pressedNode[InkingToIndex(InkingPointerButton::Primary)];
+}
+
+InkingWidget* InkingScene::GetSecondaryPressedNode() const noexcept {
+    return _pressedNode[InkingToIndex(InkingPointerButton::Secondary)];
+}
+
+void InkingScene::SetKeyboardInput(const InkingKeyboardInput& input) noexcept {
+    _keyboardState = input.GetState();
+    _keyboardEvents = input.GetFrameEvents();
+}
+
+const InkingKeyboardState& InkingScene::GetKeyboardState() const noexcept {
+    return _keyboardState;
+}
+
+void InkingScene::ConsumeFrameDirty() noexcept {
+    if (_rejected || _closed) {
+        return;
+    }
+    _repaintingNodeCount = 0;
+    _hitDirtyNodeCount = 0;
+    for (InkingWidget* node : _drawList) {
+        if (node == nullptr) {
+            continue;
+        }
+        node->ConsumeDirtyFrame();
+        if (node->IsRepaintDirty()) {
+            ++_repaintingNodeCount;
+        }
+        if (node->IsHitDirty()) {
+            ++_hitDirtyNodeCount;
+        }
+    }
+    _pointerDirty = false;
+    _wheelX = 0.0f;
+    _wheelY = 0.0f;
+    _wheelDispatched = false;
+}
+
+int InkingScene::GetRepaintingNodeCount() const noexcept {
+    return _repaintingNodeCount;
+}
+
+int InkingScene::GetHitDirtyNodeCount() const noexcept {
+    return _hitDirtyNodeCount;
+}
+
+bool InkingScene::IsPointerDirty() const noexcept {
+    return _pointerDirty;
+}
+
+void InkingScene::DispatchPointer() {
+    if (_rejected || _closed) {
+        return;
+    }
+    sortDrawList();
+    const std::vector<InkingWidget*> drawSnapshot = _drawList;
+
+    auto alive = [&](InkingWidget* node) -> bool {
+        return node != nullptr && InDrawList(drawSnapshot, node);
+    };
+
+    bool longPressDecided = false;
+    InkingWidget* longPressTarget = nullptr;
+    if (_longPressGesture.ConsumeTriggered()) {
+        longPressDecided = true;
+        const InkingMousePoint origin =
+            _pressOrigin[InkingToIndex(InkingPointerButton::Primary)];
+        _pressOrigin[InkingToIndex(InkingPointerButton::Secondary)] = origin;
+        if (_pointerInside) {
+            longPressTarget =
+                queryHitInternal(origin.x, origin.y).target;
+        }
+        InkingWidget* primarySlot =
+            _pressedNode[InkingToIndex(InkingPointerButton::Primary)];
+        if (InkingPointerHandler* sink = PointerSink(primarySlot)) {
+            sink->PushPointerPress(InkingPointerButton::Primary, false);
+        }
+        _pressedNode[InkingToIndex(InkingPointerButton::Primary)] = nullptr;
+        _pointerDirty = true;
+    }
+
+    _effectiveDown = _pointerDown;
+    if (_longPressGesture.IsHeld() && _pointerDown.primary) {
+        _effectiveDown.secondary = true;
+    }
+
+    InkingWidget* topmost =
+        _pointerInside ? queryHitInternal(_pointerX, _pointerY).target : nullptr;
+    if (longPressDecided) {
+        topmost = longPressTarget;
+    }
+    if (!alive(topmost)) {
+        topmost = nullptr;
+    }
+
+    for (std::size_t i = 0; i < InkingPointerButtonCount; ++i) {
+        const auto button = static_cast<InkingPointerButton>(i);
+        const bool isDown = _effectiveDown.IsDown(button);
+        const bool wasDown = _pointerWasDown.IsDown(button);
+        const bool justPressed = isDown && !wasDown;
+        const bool justReleased = !isDown && wasDown;
+        InkingWidget*& slot = _pressedNode[i];
+
+        if (justPressed) {
+            slot = alive(topmost) ? topmost : nullptr;
+            if (button == InkingPointerButton::Primary) {
+                _lastDragX = _pointerX;
+                _lastDragY = _pointerY;
+                if (slot != nullptr) {
+                    ApplySingleFocusInternal(slot);
+                } else {
+                    ClearSingleFocusToDefault();
+                }
+            }
+            if (!alive(slot)) {
+                slot = nullptr;
+            }
+            if (InkingPointerHandler* sink = PointerSink(slot)) {
+                sink->PushPointerPress(button, true);
+            }
+        }
+
+        const bool captureAborted = (slot != nullptr) && !_pointerInside;
+        if (justReleased || captureAborted) {
+            InkingWidget* pressed = alive(slot) ? slot : nullptr;
+            const bool stillOnIt = justReleased && pressed != nullptr
+                && pressed == topmost && alive(topmost) && _pointerInside;
+            const InkingMousePoint origin = _pressOrigin[i];
+            slot = nullptr;
+            if (pressed != nullptr) {
+                if (InkingPointerHandler* sink = PointerSink(pressed)) {
+                    sink->PushPointerPress(button, false);
+                }
+                if (stillOnIt && alive(pressed)) {
+                    if (InkingPointerHandler* sink = PointerSink(pressed)) {
+                        sink->PushPointerClick(button, origin.x, origin.y);
+                    }
+                }
+            }
+            if (button == InkingPointerButton::Secondary) {
+                _longPressGesture.ReleaseHeld();
+            }
+        }
+    }
+    _pointerWasDown = _effectiveDown;
+
+    if (!alive(topmost)) {
+        topmost = nullptr;
+    }
+
+    InkingWidget* primaryCapture =
+        _pressedNode[InkingToIndex(InkingPointerButton::Primary)];
+    InkingWidget* hoverTarget =
+        (primaryCapture != nullptr && topmost != primaryCapture)
+            ? nullptr
+            : topmost;
+
+    if (_hoveredNode != hoverTarget) {
+        InkingWidget* oldHover = alive(_hoveredNode) ? _hoveredNode : nullptr;
+        _hoveredNode = nullptr;
+        if (InkingPointerHandler* oldSink = PointerSink(oldHover)) {
+            oldSink->PushPointerHover(false);
+        }
+        hoverTarget = alive(hoverTarget) ? hoverTarget : nullptr;
+        _hoveredNode = hoverTarget;
+        if (InkingPointerHandler* newSink = PointerSink(hoverTarget)) {
+            newSink->PushPointerHover(true);
+        }
+        UpdateBroadFocusFromHover(_hoveredNode);
+    }
+
+    primaryCapture = _pressedNode[InkingToIndex(InkingPointerButton::Primary)];
+    if (primaryCapture != nullptr && _pointerInside && alive(primaryCapture)) {
+        const float dragDx = _pointerX - _lastDragX;
+        const float dragDy = _pointerY - _lastDragY;
+        if ((dragDx != 0.0f || dragDy != 0.0f)) {
+            if (InkingPointerHandler* sink = PointerSink(primaryCapture)) {
+                sink->PushPointerDrag(_pointerX, _pointerY, dragDx, dragDy);
+            }
+        }
+    }
+    _lastDragX = _pointerX;
+    _lastDragY = _pointerY;
+
+    if (!_wheelDispatched && (_wheelX != 0.0f || _wheelY != 0.0f)) {
+        _wheelDispatched = true;
+        if (_pointerInside) {
+            InkingWidget* candidates[2] = {_singleFocus, _broadFocus};
+            for (InkingWidget* cand : candidates) {
+                if (cand != nullptr && cand->IsVisibleInTree()
+                    && cand->WantsPointerWheel()) {
+                    if (InkingPointerHandler* sink = PointerSink(cand)) {
+                        sink->PushPointerWheel(_wheelX, _wheelY);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void InkingScene::DispatchKeyboard() {
+    if (_rejected || _closed) {
+        return;
+    }
+    if (_singleFocus != nullptr
+        && (!_singleFocus->IsVisibleInTree() || _singleFocus->GetScene() != this)) {
+        _singleFocus = nullptr;
+    }
+    if (_broadFocus != nullptr
+        && (!_broadFocus->IsVisibleInTree() || _broadFocus->GetScene() != this)) {
+        _broadFocus = nullptr;
+    }
+
+    const auto supportsKeyboard = [](InkingWidget* node)
+        -> InkingKeyboardTarget* {
+        if (node == nullptr || !node->IsVisibleInTree()) {
+            return nullptr;
+        }
+        InkingKeyboardTarget* target = KeyboardSink(node);
+        if (target != nullptr && target->WantsKeyboardFocus()) {
+            return target;
+        }
+        return nullptr;
+    };
+
+    const bool typing = _keyboardState.IsTyping();
+    if (typing != _keyboardTyping) {
+        InkingKeyboardTarget* target = supportsKeyboard(_singleFocus);
+        if (target == nullptr) {
+            target = supportsKeyboard(_broadFocus);
+        }
+        if (target != nullptr) {
+            target->PushTypingChanged(typing);
+        }
+        _keyboardTyping = typing;
+    }
+
+    const std::vector<InkingKeyInputEvent> events = _keyboardEvents;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        InkingKeyboardTarget* target = supportsKeyboard(_singleFocus);
+        if (target == nullptr) {
+            target = supportsKeyboard(_broadFocus);
+        }
+        if (target == nullptr) {
+            return;
+        }
+        const InkingKeyInputEvent& ev = events[i];
+        switch (ev.kind) {
+            case InkingKeyInputEvent::Kind::Down:
+                target->PushKeyDown(ev.key);
+                break;
+            case InkingKeyInputEvent::Kind::Up:
+                target->PushKeyUp(ev.key);
+                break;
+            case InkingKeyInputEvent::Kind::Text:
+                target->PushTextInput(ev.text);
+                break;
+        }
+    }
 }

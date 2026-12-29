@@ -12,6 +12,7 @@
 #include <input/KeyboardInput.h>
 #include <input/PointerButton.h>
 #include <input/MouseInput.h>
+#include <input/InkingLongPressGesture.h>
 
 class InkingComponent;
 struct SDL_Renderer;
@@ -159,6 +160,7 @@ public:
 protected:
     //在构造函数的末尾调用以将场景注册到场景库中
     void registerToSceneLibrary();
+    void _initFocus();
 
     //按住多久算长按
     float _longPressSeconds = 0.5f;
@@ -185,7 +187,6 @@ private:
 
     InkingWidget* _singleFocus = nullptr;
     InkingWidget* _broadFocus = nullptr;
-    void _initFocus();
 
     //重建绘制列表
     void sortDrawList();
@@ -211,6 +212,8 @@ private:
     float _pointerX = 0.0f;
     //指针y，设计坐标
     float _pointerY = 0.0f;
+    float _lastDragX = 0.0f;
+    float _lastDragY = 0.0f;
     InkingHitResult queryHitInternal(float designX, float designY) noexcept;
     void ForgetNode(InkingWidget* node) noexcept;
     void ApplySingleFocusInternal(InkingWidget* node) noexcept;
@@ -235,16 +238,7 @@ private:
     InkingWidget* _pressedNode[InkingPointerButtonCount] = {nullptr, nullptr};
     //基于设计坐标的每个槽的按下点
     InkingMousePoint _pressOrigin[InkingPointerButtonCount]{};
-    //长按状态机，记录按里多久以及按下是否有了结果和响应
-    struct LongPressState {
-        bool resolved = false;
-        bool held = false;
-        float seconds = 0.0f;
-    };
-    //本项目实际长按状态
-    LongPressState _longPress{};
-    //长按已经成立，结果是否派发出去
-    bool _longPressPending = false;
+    InkingLongPressGesture _longPressGesture;
 
     //跨线程的预加载状态
     std::atomic<PreloadState> _preloadState{PreloadState::Idle};
