@@ -1,7 +1,5 @@
 #include <widget/InkingWidget.h>
 
-#include <scene/InkingScene.h>
-
 #include <cstddef>
 #include <cstdio>
 #include <utility>
@@ -26,6 +24,19 @@ int ChainDepth(const InkingWidget& node) noexcept {
     return depth;
 }
 
+bool HitClipLocalRect(const InkingWidget& node, const InkingShapeBounds& bounds,
+                      const InkingTransformSpec& transform, float worldX,
+                      float worldY) {
+    const float centerX = static_cast<float>(node.GetWidth()) * 0.5f;
+    const float centerY = static_cast<float>(node.GetHeight()) * 0.5f;
+    const InkingVec2 local = InkingInverseTransform(
+        transform, worldX - node.GetAbsX(), worldY - node.GetAbsY(), centerX,
+        centerY);
+    return local.x >= bounds.x && local.y >= bounds.y
+        && local.x <= bounds.x + bounds.width
+        && local.y <= bounds.y + bounds.height;
+}
+
 }  // namespace
 
 InkingWidget::InkingWidget(InkingWidget* parent, const InkingAnchorData& data,
@@ -35,7 +46,9 @@ InkingWidget::InkingWidget(InkingWidget* parent, const InkingAnchorData& data,
       _zIndex(ClampZIndex(data.zIndex)),
       _registerOrder(NextRegisterOrder()) {
     AttachToParentChildren();
-    MarkHierarchyDirty();
+    if (tag != Tag::Scene) {
+        MarkHierarchyDirty();
+    }
 }
 
 InkingWidget::~InkingWidget() {
@@ -49,6 +62,10 @@ InkingWidget::~InkingWidget() {
         InkingWidget* owner = _owner;
         _owner = nullptr;
         owner->ForgetOwnedNode(this);
+    }
+
+    if (GetTag() != Tag::Scene) {
+        onTreeBubble(InkingTreeBubble::Detach, this);
     }
 
     // 2. 自己从父的子表里摘掉，并断掉父指针。
@@ -77,22 +94,11 @@ InkingWidget::~InkingWidget() {
     // 4. 销毁本节点拥有的节点。它们会自己从各自的树上摘掉，
     //    不管挂在谁下面 —— 这一步可能递归到本节点的祖先，属正常。
     ClearOwnedChildren();
-
-    // 5. 结构变了，通知场景重建（场景接入点尚未搬运，见 001 §3）。
-    if (GetTag() != Tag::Scene) {
-        MarkHierarchyDirty();
-    }
 }
 
 InkingScene* InkingWidget::GetScene() const noexcept {
-    const InkingWidget* node = this;
-    while (node != nullptr) {
-        if (node->GetTag() == Tag::Scene) {
-            return static_cast<InkingScene*>(const_cast<InkingWidget*>(node));
-        }
-        node = node->GetParent();
-    }
-    return nullptr;
+    InkingWidget* parent = GetParent();
+    return parent != nullptr ? parent->GetScene() : nullptr;
 }
 
 InkingWidget* InkingWidget::GetParent() const noexcept {
@@ -211,7 +217,9 @@ bool InkingWidget::SetParent(InkingWidget* parent) noexcept {
         }
     }
 
-    MarkHierarchyDirty();
+    if (_parent != nullptr) {
+        onTreeBubble(InkingTreeBubble::Detach, this);
+    }
     DetachFromParentChildren();
 
     _parent = parent;
@@ -424,13 +432,12 @@ void InkingWidget::SetMagnification(float magnification) noexcept {
     }
 }
 
-bool InkingWidget::IsDirty() const noexcept {
-    return _dirty;
+bool InkingWidget::IsHitDirty() const noexcept {
+    return _hitDirty;
 }
 
-void InkingWidget::ClearDirty() noexcept {
-    _dirty = false;
-    _hitQuietFrames = 0;
+void InkingWidget::ClearHitDirty() noexcept {
+    _hitDirty = false;
 }
 
 bool InkingWidget::IsRepaintDirty() const noexcept {
@@ -450,18 +457,10 @@ void InkingWidget::ConsumeDirtyFrame() noexcept {
             _repaintQuietFrames = 0;
         }
     }
-    if (_dirty) {
-        ++_hitQuietFrames;
-        if (_hitQuietFrames >= kHitQuietFrames) {
-            _dirty = false;
-            _hitQuietFrames = 0;
-        }
-    }
 }
 
 void InkingWidget::MarkHitDirty() noexcept {
-    _dirty = true;
-    _hitQuietFrames = 0;
+    _hitDirty = true;
     onHitDirty();
 }
 
@@ -471,7 +470,13 @@ void InkingWidget::MarkRepaintDirty() noexcept {
 }
 
 void InkingWidget::MarkHierarchyDirty() noexcept {
-    // 结构脏由场景消费并重建扁平绘制列表；InkingScene 的接入点尚未搬运。
+    onTreeBubble(InkingTreeBubble::HierarchyDirty, this);
+}
+
+void InkingWidget::onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept {
+    if (InkingWidget* parent = GetParent()) {
+        parent->onTreeBubble(type, source);
+    }
 }
 
 void InkingWidget::MarkStructureChanged() noexcept {
@@ -508,4 +513,36 @@ void InkingWidget::WarnIfZeroSize(const char* moduleName) const {
                  "[InkingWidget] %s: size is zero (%d x %d), node is invisible "
                  "and cannot be hit\n",
                  moduleName != nullptr ? moduleName : "unknown", _width, _height);
+}
+
+InkingWidget* InkingWidget::HitTestNode(float worldX, float worldY) noexcept {
+    if (!IsVisibleInTree()) {
+        return nullptr;
+    }
+    if (HasSubtreeClip()
+        && !HitClipLocalRect(*this, GetSubtreeClipBounds(), GetClipTransform(),
+                             worldX, worldY)) {
+        return nullptr;
+    }
+
+    InkingWidget* block = nullptr;
+    for (InkingWidget* child : GetChildren()) {
+        if (child == nullptr) {
+            continue;
+        }
+        InkingWidget* hit = child->HitTestNode(worldX, worldY);
+        if (hit == nullptr) {
+            continue;
+        }
+        if (hit->IsHitPassThrough()) {
+            continue;
+        }
+        if (block == nullptr || IsAbove(*hit, *block)) {
+            block = hit;
+        }
+    }
+    if (block != nullptr) {
+        return block;
+    }
+    return HitTest(worldX, worldY) ? this : nullptr;
 }

@@ -145,7 +145,7 @@ public:
     //直接在UI线程进行预加载，因为如果直接show的话，要求预加载必须完成
     bool PreloadNow();
     //预加载结束之后在UI线程进行消费
-    bool ConsumePreloadFinish();
+    bool ConsumePreloadFinish() noexcept;
 
     // 焦点关系处理
     InkingWidget* GetSingleFocus() const noexcept { return _singleFocus; }
