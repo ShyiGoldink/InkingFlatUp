@@ -22,15 +22,17 @@ class InkingScene;
 class InkingWidget;
 
 namespace inking_detail {
+// 顶点缓存槽，此处仅前置声明
 struct VertexCacheSlot;
 // 统一的默认渲染：一块实心矩形，颜色取节点的 color。
 void FillDefaultRect(const InkingWidget& node, float pixelX, float pixelY);
 }
 
+// 沿父链向上冒泡的树通知类型
 enum class InkingTreeBubble : std::uint8_t {
-    HierarchyDirty = 0,
-    Detach,
-    SingleFocusRequest,
+    HierarchyDirty = 0, // 结构脏冒泡
+    Detach,             // 节点摘除/析构/换父通知（在改 _parent 前发）
+    SingleFocusRequest, // 组件申请成为当前唯一焦点
 };
 
 // 组件节点，在场景中以树的形式存在
@@ -98,19 +100,33 @@ public:
     // 返回a节点是否盖在b节点上
     static bool IsAbove(const InkingWidget& a, const InkingWidget& b) noexcept;
 
+    // 判断设计坐标点是否命中本节点自身，基类默认不命中
     virtual bool HitTest(float, float) const { return false; }
+    // 命中测试：递归向下找最上层且不让过的子节点，没有再问自身，基类统一走全类型子节点
     virtual InkingWidget* HitTestNode(float worldX, float worldY) noexcept;
+    // 是否由本容器统一负责整棵子树的命中（true 时子节点不单独进入外层命中扫描）
     virtual bool OwnsSubtreeHit() const noexcept { return false; }
+    // 是否把超出裁剪区的子孙命中裁掉
     virtual bool HasSubtreeClip() const noexcept { return false; }
+    // 裁剪区矩形（相对本节点左上角的设计坐标），默认是自身整块矩形
     virtual InkingShapeBounds GetSubtreeClipBounds() const noexcept { return InkingShapeBounds{0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height)}; }
+    // 裁剪区跟随的变换，默认取本节点对子树的变换
     virtual InkingTransformSpec GetClipTransform() const noexcept { return GetSubtreeTransform(); }
+    // 命中后是否让过给下层，基类默认 false 即 Block 不让过
     virtual bool IsHitPassThrough() const noexcept { return false; }
+    // 指针停在本节点上时的系统光标形状，默认 Default
     virtual InkingCursorShape GetCursorShape() const noexcept { return InkingCursorShape::Default; }
+    // 是否进入场景的逻辑帧紧凑名单，只在重建逻辑名单时读
     bool WantsLogicTick() const noexcept { return _wantsLogicTick; }
+    // 是否接受成为域焦点
     bool AcceptsBroadFocus() const noexcept { return _acceptsBroadFocus; }
+    // 是否接收指针滚轮，供场景滚轮降级链查询
     virtual bool WantsPointerWheel() const noexcept { return false; }
+    // 本帧是否有装饰笔要绘制，没有则场景跳过装饰笔排队
     virtual bool HasRenderDecoration() const noexcept { return false; }
+    // 把本节点交给渲染器绘制，基类默认空实现
     virtual void SubmitToRenderer(SDL_Renderer*, float, float) const {}
+    // 把本节点的装饰笔交给渲染器绘制，基类默认空实现
     virtual void SubmitDecorationToRenderer(SDL_Renderer*, float, float) const {}
 
     // 设计单位向设备像素的横向倍率，包括窗口缩放和系统DPI
@@ -125,15 +141,23 @@ public:
     // 逻辑帧
     void LogicTick(float deltaSeconds) noexcept { onLogicTick(deltaSeconds); }
 
-    // 标脏
+    // 查询命中脏（未来空间索引的预留插座）
     bool IsHitDirty() const noexcept;
+    // 显式清理命中脏标志
     void ClearHitDirty() noexcept;
+    // 查询重绘脏
     bool IsRepaintDirty() const noexcept;
+    // 清理重绘脏并归零安静帧计数
     void ClearRepaintDirty() noexcept;
+    // 重绘脏要连续安静多少帧才算画面稳了
     static constexpr int kRepaintQuietFrames = 5;
+    // 帧末消费一步：只推进重绘脏安静帧计数，绝不清命中脏
     void ConsumeDirtyFrame() noexcept;
+    // 标命中脏并调 onHitDirty
     void MarkHitDirty() noexcept;
+    // 标重绘脏并归零安静帧计数
     void MarkRepaintDirty() noexcept;
+    // 标结构脏（非虚），通过 onTreeBubble 冒泡给所属场景
     void MarkHierarchyDirty() noexcept;
 
 protected:
@@ -158,6 +182,7 @@ protected:
     virtual void onVisibleChanged(bool visible);
     // 标记命中脏之后调用
     virtual void onHitDirty();
+    // 树通知冒泡钩子：基类默认沿父链往上转发，InkingScene 接住处理
     virtual void onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept;
     // 节点动画
     virtual void onAnimationTick(float deltaSeconds);
@@ -186,6 +211,7 @@ protected:
     // 注册序号，构造时自动赋；只在 z 相同时决定先后
     int _registerOrder = 0;
 
+    // 命中脏：预留插座，写入口标它、只有 ClearHitDirty 显式清它
     bool _hitDirty = true;
     // 重绘脏：画面变了还没重绘（帧末消费）
     bool _repaintDirty = true;
@@ -193,6 +219,8 @@ protected:
     bool _hierarchyDirty = true;
     // 绘制脏安静了多少帧，攒够数量后清除绘制脏，新标脏会归零
     int _repaintQuietFrames = 0;
+    //是否想要逻辑帧的内容
     bool _wantsLogicTick = false;
+    //是否接受成为域焦点
     bool _acceptsBroadFocus = false;
 };

@@ -18,9 +18,12 @@ class InkingComponent;
 struct SDL_Renderer;
 class InkingField;
 
+// 场景节点：管绘制列表、命中、焦点与输入派发、帧推进和预加载
 class InkingScene : public InkingWidget {
 public:
+    // 构造场景，不在基类构造里登记入库（避免调纯虚 GetSceneName）
     InkingScene(InkingWidget* parent, const InkingAnchorData& data);
+    // 析构先摘直接子节点断掉对场景的引用，再清焦点槽
     ~InkingScene() override;
 
     InkingScene(const InkingScene&) = delete;
@@ -30,6 +33,7 @@ public:
 
     //场景名。子类在实现时必须提供。
     virtual const std::string& GetSceneName() const noexcept = 0;
+    //场景自己就是所属场景，返回 this
     InkingScene* GetScene() const noexcept override;
     //查询这个场景当前是否登记在场景库里
     bool IsRegistered() const noexcept;
@@ -65,9 +69,13 @@ public:
     //强制重建绘制列表，返回重建后列表里有多少项
     std::size_t RebuildRenderList();
 
+    //线性三态命中：按绘制顺序倒序找最上层命中者，返回 Block/PassThrough/Miss
     InkingHitResult QueryHit(float designX, float designY) noexcept;
+    //骨架结构代次，结构脏或节点摘除都会递增
     std::uint64_t GetStructureGeneration() const noexcept;
+    //当前逻辑名单里的节点数（自检用）
     std::size_t GetLogicTickNodeCount() const noexcept;
+    //逻辑名单累计重建次数（自检用）
     std::uint64_t GetLogicNodesRebuildCount() const noexcept;
 
     //帧末消费，消费重绘脏和指针脏
@@ -87,6 +95,7 @@ public:
     }
     //获取指针的滚轮增量
     void SetPointerWheel(float deltaX, float deltaY) noexcept;
+    //把当前存储的指针与滚轮状态派发给捕获/命中目标与焦点槽
     void DispatchPointer();
     //指针的 x，设计坐标。
     float GetPointerX() const noexcept;
@@ -120,10 +129,10 @@ public:
 
     //预加载状态
     enum class PreloadState : std::uint8_t {
-        Idle = 0,
-        Queued,
-        Done,
-        Failed,
+        Idle = 0, //还没人要求过
+        Queued,   //已受理，任务进了队列还没收尾
+        Done,     //onPreload 返回了 true
+        Failed,   //onPreload 返回了 false
     };
     //要求预加载
     bool RequestPreload();
@@ -148,8 +157,9 @@ public:
     //预加载结束之后在UI线程进行消费
     bool ConsumePreloadFinish() noexcept;
 
-    // 焦点关系处理
+    //当前唯一焦点，只响应自己的输入，没有返回 nullptr
     InkingWidget* GetSingleFocus() const noexcept { return _singleFocus; }
+    //当前域焦点，连同子树一起响应输入，没有返回 nullptr
     InkingWidget* GetBroadFocus() const noexcept { return _broadFocus; }
 
     //声明场景的场地
@@ -160,6 +170,7 @@ public:
 protected:
     //在构造函数的末尾调用以将场景注册到场景库中
     void registerToSceneLibrary();
+    //初始化焦点：清空唯一焦点，域焦点设为当前默认域
     void _initFocus();
 
     //按住多久算长按
@@ -177,6 +188,7 @@ protected:
     virtual void onPreloadFinished(bool ok);
     //在场景进行渲染之后自己可以再渲染一步
     virtual void onRenderScene(SDL_Renderer* renderer);
+    //接住冒泡上来的树通知（结构脏/摘除/唯一焦点申请）并处理，不再往上传
     void onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept override;
 
     //渲染
@@ -185,7 +197,9 @@ protected:
 private:
     friend class InkingSceneLibrary;
 
+    //唯一焦点，只响应自己
     InkingWidget* _singleFocus = nullptr;
+    //域焦点，对自己和子孙的输入按域规则响应
     InkingWidget* _broadFocus = nullptr;
 
     //重建绘制列表
@@ -195,7 +209,9 @@ private:
 
     //按z升序的绘制列表，z越小越先绘制越靠下
     std::vector<InkingWidget*> _drawList;
+    //紧凑逻辑名单，与 _drawList 在结构脏重建时一趟同建
     std::vector<InkingWidget*> _logicNodes;
+    //逻辑名单重建计数，自检用
     std::uint64_t _logicNodesRebuildCount = 0;
     //延迟构造的登记令牌,登记发生在构造函数体内，不在初始化列表里
     std::optional<SceneRegisterToken> _sceneRegisterToken;
@@ -212,13 +228,21 @@ private:
     float _pointerX = 0.0f;
     //指针y，设计坐标
     float _pointerY = 0.0f;
+    //上一次派发时的指针横坐标，用来算按住拖动增量
     float _lastDragX = 0.0f;
+    //上一次派发时的指针纵坐标
     float _lastDragY = 0.0f;
+    //线性命中内部实现，调用方先保证 _drawList 已对齐
     InkingHitResult queryHitInternal(float designX, float designY) noexcept;
+    //节点摘除对账：只清指向该子树的裸指针槽并标结构脏，不发任何回调
     void ForgetNode(InkingWidget* node) noexcept;
+    //内部切换唯一焦点并同步最近域（无则默认域），处理焦点进出通知
     void ApplySingleFocusInternal(InkingWidget* node) noexcept;
+    //清空唯一焦点并把域焦点回落到默认域
     void ClearSingleFocusToDefault() noexcept;
+    //现找默认域：先序 DFS 第一个可见且接受域焦点的节点（不含场景自身）
     InkingWidget* FindDefaultBroadFocus() const noexcept;
+    //hover 移入改域：有最近域祖先才改，没有则保持不动
     void UpdateBroadFocusFromHover(InkingWidget* hoveredNode) noexcept;
     //左键和右键是否被按着
     InkingPointerDownState _pointerDown{};
@@ -238,6 +262,7 @@ private:
     InkingWidget* _pressedNode[InkingPointerButtonCount] = {nullptr, nullptr};
     //基于设计坐标的每个槽的按下点
     InkingMousePoint _pressOrigin[InkingPointerButtonCount]{};
+    //长按手势小状态机，触摸长按到阈值后转虚拟次键
     InkingLongPressGesture _longPressGesture;
 
     //跨线程的预加载状态

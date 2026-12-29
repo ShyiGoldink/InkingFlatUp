@@ -16,6 +16,7 @@ public:
     // 懒加载线程安全单例（定义在 src/thread/TaskQueue.cpp，不在头内 inline）
     static InkingTaskQueue& instance();
 
+    // 禁止拷贝与移动：进程级唯一队列
     InkingTaskQueue(const InkingTaskQueue&) = delete;
     InkingTaskQueue& operator=(const InkingTaskQueue&) = delete;
     InkingTaskQueue(InkingTaskQueue&&) = delete;
@@ -40,12 +41,18 @@ public:
     void executeTask();
 
 private:
+    // 私有构造：自动创建并启动内置线程池
     InkingTaskQueue();
+    // 私有析构：仅在实际销毁单例时走停止 + join
     ~InkingTaskQueue();
 
+    // 单调时钟，避免系统时间回拨影响延迟任务到期判断
     using Clock = std::chrono::steady_clock;
 
+    // 驱动本队列的管家线程池
     std::unique_ptr<InkingThreadPool> _threadLoop;
+    // 按到期时刻排序的任务表，同时刻保持插入先后顺序
     std::multimap<Clock::time_point, std::unique_ptr<InkingTask<std::any>>> _queue;
+    // 保护任务队列的互斥锁
     mutable std::mutex _mutex;
 };

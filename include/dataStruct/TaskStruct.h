@@ -11,8 +11,11 @@ struct InkingTask {
     // 执行动作：入参是上游传来的值序列，返回本节点的结果
     using Action = std::function<T(const std::vector<T>&)>;
 
+    // 本节点执行的动作（可为空，空则透传入参）
     Action action;
+    // 依赖任务列表（左侧，先执行，各自结果按顺序进入 action 入参）
     std::vector<std::unique_ptr<InkingTask>> deps;
+    // 后继任务（右侧，最多一个，把本节点结果传给它继续执行）
     std::unique_ptr<InkingTask> next;
 
     // 添加一个依赖：该依赖的返回值会成为本节点 action 的入参之一

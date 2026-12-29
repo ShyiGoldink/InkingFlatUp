@@ -2,22 +2,33 @@
 
 #include <widget/InkingWidget.h>
 
+// 组件基类：在节点之上叠加命中交互、指针键盘事件与渲染提交
 class InkingComponent : public InkingWidget, public InkingPointerHandler, public InkingKeyboardTarget {
 public:
     // 析构在 cpp 定义：VertexCacheSlot 完整定义只在 cpp 可见
     ~InkingComponent() override;
 
+    // 尺寸会随着状态改变吗（如按钮三态变换）？true 表示会变换
     virtual bool HasLayoutAnimation() const noexcept { return false; }
+    // 组件默认不统一接管子树命中，直接继承语义明示
     bool OwnsSubtreeHit() const noexcept override { return false; }
 
+    // 回答指针是否在设计坐标 (worldX, worldY) 处命中本组件
     bool HitTest(float worldX, float worldY) const override;
+    // 指针停在我身上时系统光标应该是什么形状，查询不标脏
     InkingCursorShape GetCursorShape() const noexcept override;
+    // 让脚本或者自检方便调用的一次点击
     virtual bool Activate() { return false; }
+    // 命中索引用的保守包络，相对本节点左上角；运行期有变换时需重写
     virtual InkingShapeBounds GetHitEnvelope() const;
+    // 设置命中后是否穿透（只改属性，不标命中脏）
     void SetHitPassThrough(bool passThrough) noexcept;
+    // 返回命中后是否穿透让过
     bool IsHitPassThrough() const noexcept override;
 
+    // 裁剪区矩形，默认是本组件的整块矩形（设计坐标，相对左上角）
     InkingShapeBounds GetSubtreeClipBounds() const noexcept override;
+    // 裁剪区的跟随变换
     InkingTransformSpec GetClipTransform() const noexcept override;
 
     // 前往场景申请成为当前唯一焦点
