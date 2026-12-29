@@ -1,10 +1,21 @@
 #include <scene/InkingScene.h>
-#include <field/InkingField.h>
 
+#include <field/InkingField.h>
+#include <InkingConfig.h>
+
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 namespace {
+
+struct PendingDecoration {
+    InkingWidget* node = nullptr;
+    float absX = 0.0f;
+    float absY = 0.0f;
+};
 
 bool NodeInSubtree(InkingWidget* root, InkingWidget* target) noexcept {
     if (root == nullptr || target == nullptr) {
@@ -18,10 +29,29 @@ bool NodeInSubtree(InkingWidget* root, InkingWidget* target) noexcept {
     return false;
 }
 
+bool UnderSubtreeOwner(InkingWidget* node) noexcept {
+    if (node == nullptr) {
+        return false;
+    }
+    for (InkingWidget* p = node->GetParent(); p != nullptr; p = p->GetParent()) {
+        if (p->OwnsSubtreeHit()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }
 
 InkingScene::InkingScene(InkingWidget* parent, const InkingAnchorData& data)
-    : InkingWidget(parent, data, Tag::Scene) {}
+    : InkingWidget(parent, data, Tag::Scene) {
+    if (_width <= 0) {
+        _width = InkingConfig::GetDesignWidth();
+    }
+    if (_height <= 0) {
+        _height = InkingConfig::GetDesignHeight();
+    }
+}
 
 InkingScene::~InkingScene() {
     const std::vector<InkingWidget*> children = GetChildren();
@@ -38,8 +68,123 @@ InkingScene* InkingScene::GetScene() const noexcept {
     return const_cast<InkingScene*>(this);
 }
 
+void InkingScene::registerToSceneLibrary() {
+    _sceneRegisterToken.emplace(GetSceneName(), this);
+    switch (_sceneRegisterToken->GetResult()) {
+        case InkingSceneLibrary::RegisterResult::Ok:
+            break;
+        case InkingSceneLibrary::RegisterResult::NameTaken:
+            _rejected = true;
+            std::fprintf(stderr,
+                         "[InkingScene] scene name already registered, rejected\n");
+            break;
+        case InkingSceneLibrary::RegisterResult::Invalid:
+            std::fprintf(stderr, "[InkingScene] invalid scene registration\n");
+            break;
+    }
+}
+
 std::uint64_t InkingScene::GetStructureGeneration() const noexcept {
     return _structureGeneration;
+}
+
+std::size_t InkingScene::GetLogicTickNodeCount() const noexcept {
+    return _logicNodes.size();
+}
+
+std::uint64_t InkingScene::GetLogicNodesRebuildCount() const noexcept {
+    return _logicNodesRebuildCount;
+}
+
+const std::vector<InkingWidget*>& InkingScene::BuildDrawList() noexcept {
+    sortDrawList();
+    return _drawList;
+}
+
+std::size_t InkingScene::GetDrawItemCount() noexcept {
+    sortDrawList();
+    return _drawList.size();
+}
+
+std::size_t InkingScene::RebuildRenderList() {
+    _hierarchyDirty = true;
+    ++_structureGeneration;
+    sortDrawList();
+    return _drawList.size();
+}
+
+void InkingScene::sortDrawList() {
+    if (!_hierarchyDirty) {
+        return;
+    }
+    _drawList.clear();
+    _logicNodes.clear();
+    collectDrawList(this);
+    std::stable_sort(_drawList.begin(), _drawList.end(),
+                     [](const InkingWidget* a, const InkingWidget* b) {
+                         return InkingWidget::IsAbove(*b, *a);
+                     });
+    _hierarchyDirty = false;
+    ++_logicNodesRebuildCount;
+}
+
+void InkingScene::collectDrawList(InkingWidget* node) {
+    if (node == nullptr) {
+        return;
+    }
+    if (node != this) {
+        _drawList.push_back(node);
+        if (node->WantsLogicTick()) {
+            _logicNodes.push_back(node);
+        }
+    }
+    const std::vector<InkingWidget*> children = node->GetChildren();
+    for (InkingWidget* child : children) {
+        collectDrawList(child);
+    }
+}
+
+InkingHitResult InkingScene::QueryHit(float designX, float designY) noexcept {
+    if (_rejected || _closed) {
+        return InkingHitResult{};
+    }
+    sortDrawList();
+    return queryHitInternal(designX, designY);
+}
+
+InkingHitResult InkingScene::queryHitInternal(float designX,
+                                              float designY) noexcept {
+    InkingWidget* passTarget = nullptr;
+    for (std::size_t i = _drawList.size(); i > 0; --i) {
+        InkingWidget* node = _drawList[i - 1];
+        if (node == nullptr || !node->IsVisibleInTree()
+            || UnderSubtreeOwner(node)) {
+            continue;
+        }
+        InkingWidget* hit = nullptr;
+        if (node->OwnsSubtreeHit() && !node->IsHitPassThrough()) {
+            hit = node->HitTestNode(designX, designY);
+            if (hit == nullptr && node->HitTest(designX, designY)) {
+                hit = node;
+            }
+        } else if (node->HitTest(designX, designY)) {
+            hit = node;
+        }
+        if (hit == nullptr) {
+            continue;
+        }
+        if (hit->IsHitPassThrough()) {
+            if (passTarget == nullptr) {
+                passTarget = hit;
+            }
+            continue;
+        }
+        return InkingHitResult{InkingHitKind::Block, hit};
+    }
+    if (passTarget != nullptr) {
+        return InkingHitResult{InkingHitKind::PassThrough, passTarget};
+    }
+    return InkingHitResult{};
 }
 
 void InkingScene::onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept {
@@ -170,7 +315,66 @@ bool InkingScene::RequestPreload() {
 }
 
 void InkingScene::Render(SDL_Renderer* renderer) {
-    if (renderer == nullptr) {
+    if (renderer == nullptr || _rejected || _closed) {
         return;
     }
+    sortDrawList();
+
+    std::vector<PendingDecoration> pending;
+    const auto flushDecorations = [&](InkingWidget* current) {
+        while (!pending.empty()) {
+            PendingDecoration& back = pending.back();
+            const bool inside = current != nullptr
+                && NodeInSubtree(back.node, current);
+            if (inside) {
+                break;
+            }
+            back.node->SubmitDecorationToRenderer(renderer, back.absX,
+                                                  back.absY);
+            pending.pop_back();
+        }
+    };
+
+    for (InkingWidget* node : _drawList) {
+        flushDecorations(node);
+        if (node == nullptr || !node->IsVisibleInTree()) {
+            continue;
+        }
+        const float absX = node->GetAbsX();
+        const float absY = node->GetAbsY();
+        node->SubmitToRenderer(renderer, absX, absY);
+        if (node->HasRenderDecoration()) {
+            pending.push_back(PendingDecoration{node, absX, absY});
+        }
+    }
+    flushDecorations(nullptr);
+    onRenderScene(renderer);
+}
+
+bool InkingScene::SetField(InkingField* field) {
+    if (field == _field) {
+        return field != nullptr;
+    }
+    if (field == nullptr) {
+        _field = nullptr;
+        return true;
+    }
+    if (field->GetParent() != this) {
+        std::fprintf(stderr, "[InkingScene] SetField rejected: not direct child\n");
+        return false;
+    }
+    for (InkingWidget* node = field->GetParent(); node != nullptr;
+         node = node->GetParent()) {
+        if (!node->GetSubtreeTransform().IsIdentity()) {
+            std::fprintf(stderr, "[InkingScene] SetField rejected: ancestor transform\n");
+            return false;
+        }
+    }
+    field->ChangeZIndex(InkingZIndex::background);
+    _field = field;
+    return true;
+}
+
+InkingField* InkingScene::GetField() const noexcept {
+    return _field;
 }
