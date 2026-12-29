@@ -11,6 +11,9 @@
 
 namespace {
 
+constexpr double kAnimationEpsilon = 1e-9;
+constexpr int kMaxAnimationCatchUpPerFrame = 64;
+
 struct PendingDecoration {
     InkingWidget* node = nullptr;
     float absX = 0.0f;
@@ -141,6 +144,140 @@ void InkingScene::collectDrawList(InkingWidget* node) {
     const std::vector<InkingWidget*> children = node->GetChildren();
     for (InkingWidget* child : children) {
         collectDrawList(child);
+    }
+}
+
+void InkingScene::TickLogic(double fixedStepSeconds) {
+    if (_rejected || _closed) {
+        return;
+    }
+    onTick(fixedStepSeconds);
+    sortDrawList();
+    const std::uint64_t generation = _structureGeneration;
+    for (InkingWidget* node : _logicNodes) {
+        if (_structureGeneration != generation) {
+            break;
+        }
+        if (node != nullptr) {
+            node->LogicTick(static_cast<float>(fixedStepSeconds));
+        }
+    }
+}
+
+void InkingScene::TickFrame(double deltaSeconds) {
+    if (_rejected || _closed || !_active) {
+        return;
+    }
+    const double animationDelta = deltaSeconds > 0.0 ? deltaSeconds : 0.0;
+    _animationSeconds += animationDelta;
+    dispatchAnimations(animationDelta);
+    onRenderBoundTick(animationDelta);
+    const std::uint64_t generation = _structureGeneration;
+    const std::size_t count = _drawList.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        if (_structureGeneration != generation) {
+            break;
+        }
+        if (i < _drawList.size() && _drawList[i] != nullptr) {
+            _drawList[i]->TickAnimation(static_cast<float>(animationDelta));
+        }
+    }
+}
+
+double InkingScene::AnimationSeconds() const noexcept {
+    return _animationSeconds;
+}
+
+std::size_t InkingScene::AnimationSubscriberCount() const noexcept {
+    std::size_t alive = 0;
+    for (const AnimationSubscriber& sub : _animationSubscribers) {
+        if (sub.handle != 0) {
+            ++alive;
+        }
+    }
+    return alive;
+}
+
+std::uint64_t InkingScene::GetAnimationCatchUpDropCount() const noexcept {
+    return _animationCatchUpDrops;
+}
+
+InkingScene::AnimationSubscribeId InkingScene::SubscribeAnimation(
+    double intervalSeconds, AnimationCallback callback) {
+    if (!(intervalSeconds > 0.0) || !callback) {
+        return 0;
+    }
+    AnimationSubscriber sub;
+    sub.handle = _nextAnimationHandle++;
+    sub.interval = intervalSeconds;
+    sub.callback = std::move(callback);
+    _animationSubscribers.push_back(std::move(sub));
+    return _animationSubscribers.back().handle;
+}
+
+bool InkingScene::UnsubscribeAnimation(AnimationSubscribeId id) {
+    if (id == 0) {
+        return false;
+    }
+    const auto it = std::find_if(
+        _animationSubscribers.begin(), _animationSubscribers.end(),
+        [id](const AnimationSubscriber& sub) { return sub.handle == id; });
+    if (it == _animationSubscribers.end()) {
+        return false;
+    }
+    it->handle = 0;
+    it->callback = nullptr;
+    return true;
+}
+
+void InkingScene::dispatchAnimations(double deltaSeconds) {
+    if (_animationSubscribers.empty()) {
+        return;
+    }
+    const auto tombstone = std::remove_if(
+        _animationSubscribers.begin(), _animationSubscribers.end(),
+        [](const AnimationSubscriber& sub) { return sub.handle == 0; });
+    _animationSubscribers.erase(tombstone, _animationSubscribers.end());
+
+    const std::uint64_t generation = _structureGeneration;
+    for (std::size_t i = 0; i < _animationSubscribers.size(); ++i) {
+        const AnimationSubscribeId handle = _animationSubscribers[i].handle;
+        _animationSubscribers[i].accumulator += deltaSeconds;
+
+        int dispatched = 0;
+        while (dispatched < kMaxAnimationCatchUpPerFrame) {
+            if (i >= _animationSubscribers.size()
+                || _animationSubscribers[i].handle != handle) {
+                break;
+            }
+            const double interval = _animationSubscribers[i].interval;
+            if (_animationSubscribers[i].accumulator + kAnimationEpsilon
+                < interval) {
+                break;
+            }
+            const AnimationCallback callback = _animationSubscribers[i].callback;
+            _animationSubscribers[i].accumulator -= interval;
+            if (_animationSubscribers[i].accumulator < 0.0) {
+                _animationSubscribers[i].accumulator = 0.0;
+            }
+            if (callback) {
+                callback(interval);
+            }
+            ++dispatched;
+            if (_structureGeneration != generation) {
+                return;
+            }
+        }
+
+        if (i < _animationSubscribers.size()
+            && _animationSubscribers[i].handle == handle
+            && _animationSubscribers[i].accumulator + kAnimationEpsilon
+                   >= _animationSubscribers[i].interval) {
+            _animationSubscribers[i].accumulator = std::fmod(
+                _animationSubscribers[i].accumulator,
+                _animationSubscribers[i].interval);
+            ++_animationCatchUpDrops;
+        }
     }
 }
 
