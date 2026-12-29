@@ -205,6 +205,7 @@ bool InkingSceneLibrary::RenderScene(SDL_Renderer* renderer) {
         return false;
     }
 
+    // 回补点(Todo12): 搬入 InkingText 后此处先调 BeginTextFrame(renderer)
     scene->Render(renderer);
     return true;
 }

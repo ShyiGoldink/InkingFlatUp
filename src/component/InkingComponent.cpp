@@ -157,11 +157,7 @@ void InkingComponent::onRenderDecoration(float /*pixelX*/,
 float InkingComponent::BeginRenderSlots(SDL_Renderer* renderer) const {
     (void)renderer;
     const float mag = GetMagnification();
-    const float scale = mag > 0.0f ? mag : 1.0f;
-    if (_vertexCache == nullptr) {
-        _vertexCache = std::make_unique<inking_detail::VertexCacheSlot>();
-    }
-    return scale;
+    return mag > 0.0f ? mag : 1.0f;
 }
 
 void InkingComponent::EndRenderSlots() const {}

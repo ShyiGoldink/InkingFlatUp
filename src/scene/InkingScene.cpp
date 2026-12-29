@@ -2,8 +2,11 @@
 
 #include <field/InkingField.h>
 #include <InkingConfig.h>
+#include <thread/TaskQueue.h>
+#include <dataStruct/TaskStruct.h>
 
 #include <algorithm>
+#include <any>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -484,7 +487,23 @@ bool InkingScene::PreloadNow() {
 }
 
 bool InkingScene::RequestPreload() {
-    return false;
+    if (_closed) {
+        return false;
+    }
+    PreloadState expected = PreloadState::Idle;
+    if (!_preloadState.compare_exchange_strong(expected, PreloadState::Queued,
+                                               std::memory_order_acq_rel)) {
+        return false;
+    }
+    InkingTask<std::any> task;
+    task.action = [this](const std::vector<std::any>&) -> std::any {
+        const bool ok = onPreload();
+        _preloadState.store(ok ? PreloadState::Done : PreloadState::Failed,
+                            std::memory_order_release);
+        return std::any{};
+    };
+    InkingTaskQueue::instance().addTask(std::move(task));
+    return true;
 }
 
 void InkingScene::Render(SDL_Renderer* renderer) {
