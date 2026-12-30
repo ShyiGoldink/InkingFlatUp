@@ -1,9 +1,6 @@
 #pragma once
 
-/*
-快捷键绑定表
-在InkingWindow中，是一张全局使用的快捷键表单
-*/
+//快捷键与回调的全局绑定表，进程内单例
 
 #include <input/Shortcut.h>
 
@@ -14,14 +11,20 @@
 #include <vector>
 
 class InkingKeyboardInput;
+class InkingWindow;
 
-//快捷键与回调的绑定表
 class InkingShortcutRegistry {
 public:
     using Action = std::function<void()>;
-
-    //绑定Id，0不能为合法Id
     using Id = std::uint64_t;
+
+    static InkingShortcutRegistry& Instance() noexcept {
+        static InkingShortcutRegistry* inst = new InkingShortcutRegistry();
+        return *inst;
+    }
+    InkingShortcutRegistry(const InkingShortcutRegistry&) = delete;
+    InkingShortcutRegistry& operator=(const InkingShortcutRegistry&) = delete;
+
     //绑定一个快捷键
     Id Bind(const InkingShortcut& shortcut, Action action, std::string label = {});
     //按 id 退订，返回是否退订成功
@@ -34,21 +37,22 @@ public:
     std::size_t Count() const noexcept { return _entries.size(); }
     //某个id的介绍
     std::string GetLabel(Id id) const;
-    //每帧遍历一次按键事件，命中执行快捷键输入，返回触发快捷键的次数
-    std::size_t Dispatch(InkingKeyboardInput& input);
-    //退订全部快捷键
+    //退订全部快捷键，仅供自检复位或显式全清使用
     void Clear() noexcept { _entries.clear(); }
 
 private:
+    friend class InkingWindow;
+
+    InkingShortcutRegistry() = default;
+    //每帧检查并触发快捷键，仅限窗口主循环调用
+    std::size_t Dispatch(InkingKeyboardInput& input);
+
     struct Entry {
         Id id = 0;
         InkingShortcut shortcut{};
         Action action{};
         std::string label{};
     };
-    //快捷键列表
     std::vector<Entry> _entries{};
-    //只增不减：退订过的 id 不会被复用
     Id _nextId = 1;
 };
-
