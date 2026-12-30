@@ -69,6 +69,65 @@ set_target_properties(inking PROPERTIES
     OUTPUT_NAME "inking")
 
 # ---------------------------------------------------------------------------
+# 依赖：SDL3 家族（与 InkingUIKit 同一套接法）
+#
+# 走 `find_package(... CONFIG REQUIRED)`：SDL3 官方安装（Windows 的 msys64
+# ucrt64、Linux 发行版包）都带 CMake config，不需要手写路径。
+#
+# 为什么是 PUBLIC：目前公开头只前向声明 SDL_Renderer / SDL_Event，但
+# `target_link_libraries` 的 PUBLIC 沿用 InkingUIKit 的口径——消费者拿到的
+# include 路径与库版本必须和本库是同一套（以后公开头用到 SDL_Vertex 这类
+# 完整类型时也不用再改这里）。
+#
+# 四个包一次配齐：核心 + image / ttf / mixer（对应图片、文字、音频模块）。
+# 眼下源码里只有输入层用到 <SDL3/SDL.h> 与 <SDL3/SDL_keycode.h>，但依赖面
+# 先按 InkingUIKit 接好，搬到对应模块时不用再动构建。
+#
+# 为什么还要手动把 SDL 头标成 SYSTEM：CMake 4.2 实测导入目标的 include
+# 仍按 `-I` 传（不是 `-isystem`），而 SDL_stdinc.h 里的 SDL_COMPILE_TIME_ASSERT
+# 用 `static_cast<int>` 触发 `-Wuseless-cast`；`inking_strict` 开了
+# `-Werror`，不标 SYSTEM 就会因为第三方头里的一行断言把严格门判红。
+# SDL3 核心的公开头挂在 `SDL3::Headers`；另外三个包的 include 属性挂在它们
+# 各自的 `SDL3_xxx::SDL3_xxx`（别名指向 shared/static 真目标）上。
+# ---------------------------------------------------------------------------
+find_package(SDL3 CONFIG REQUIRED)
+find_package(SDL3_image CONFIG REQUIRED)
+find_package(SDL3_ttf CONFIG REQUIRED)
+find_package(SDL3_mixer CONFIG REQUIRED)
+
+# 别名目标不能直接 set_target_properties，跟到它指向的真目标再改属性。
+function(ink_mark_sdl_includes_system target)
+    if(NOT TARGET ${target})
+        return()
+    endif()
+    get_target_property(_aliased ${target} ALIASED_TARGET)
+    if(_aliased)
+        set(target "${_aliased}")
+    endif()
+    get_target_property(_dirs ${target} INTERFACE_INCLUDE_DIRECTORIES)
+    if(_dirs)
+        set_target_properties(${target} PROPERTIES
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_dirs}")
+    endif()
+endfunction()
+
+foreach(_ink_sdl_target IN ITEMS
+        SDL3::Headers
+        SDL3::SDL3
+        SDL3_image::SDL3_image
+        SDL3_ttf::SDL3_ttf
+        SDL3_mixer::SDL3_mixer)
+    ink_mark_sdl_includes_system(${_ink_sdl_target})
+endforeach()
+
+target_link_libraries(inking
+    PUBLIC
+        SDL3::SDL3
+        SDL3_image::SDL3_image
+        SDL3_ttf::SDL3_ttf
+        SDL3_mixer::SDL3_mixer)
+
+# ---------------------------------------------------------------------------
 # 按平台走不同配置
 #
 # 一条判据：**这台机器上编译器是谁**，而不是"谁在跑 CMake"。
