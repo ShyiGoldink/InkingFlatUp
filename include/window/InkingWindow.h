@@ -139,6 +139,11 @@ private:
 
     //显式释放 SDL 窗口/渲染器/纹理/光标，复位帧状态
     void Close();
+    //帧内驱动全局快捷键并消费命中按键
+    void DispatchShortcuts(InkingKeyboardInput& keyboard);
+    //跑一帧，顺序与主循环一致
+    bool stepFrame();
+
     //缩放
     //把缩放落到窗口上
     void applyZoom(float zoom);

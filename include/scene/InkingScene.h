@@ -80,6 +80,7 @@ public:
 
     //帧末消费，消费重绘脏和指针脏
     void ConsumeFrameDirty() noexcept;
+    InkingWidget* GetHoveredNode() const noexcept { return _hoveredNode; }
     //本帧还有多少重绘脏等待消费
     int GetRepaintingNodeCount() const noexcept;
     // 当前挂着预留命中脏标志的节点数，仅供诊断不清脏
