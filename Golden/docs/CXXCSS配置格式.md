@@ -11,7 +11,8 @@ CXXCSS/
 ├─ InkingConfig.json    InkingConfig 配置（颜色键 / 追加 Tag / 主题 / 设计尺寸 / 窗口选项 / 缩放档位 / 资源与加密）
 ├─ AssetLibrary.json    资源库配置（资源编号 / 名称 / 备注，唯一真相源）
 ├─ Asset/               项目资源目录（ProjectAssetPath 默认指向这里；资源文件本体都在这里）
-│  └─ Icon/             子文件夹示例（如 Icon/inking-logo.png）
+│  ├─ Icon/             子文件夹示例（默认资源：图标 Icon/inking-logo.png，编号 1）
+│  └─ Font/             子文件夹示例（默认资源：默认字体 Font/LXGWWenKaiLite-Regular.ttf，编号 2）
 ├─ Button/              组件目录（目前为空，保留给后续组件生成）
 ├─ Panel/
 ├─ Label/
@@ -164,7 +165,7 @@ CXXCSS/
 
 校验分两层，职责不要混：
 
-1. **`project.js`（文档结构层）**
+1. **`core/project-document.js`（文档结构层）**
    - JSON 合法性、字段类型、必填项、未知字段；
    - `colorKeys` 首项必须 `Background`、不能有空名称；
    - `tags` 必须是字符串数组、不能有空名称；
@@ -173,7 +174,7 @@ CXXCSS/
    - `zoomLevels` 必须是数字数组且每项在 `0.25–4.0` 之间；
    - `projectAssetPath` 必须为空（等价默认 `Asset`）、相对项目的路径或本机绝对路径，`assetPath` 必须为非空相对路径，二者不能含控制字符/换行；
    - `assetEncryption` 目前只能是 `"none"`。
-2. **`generator.js`（C++ 语义层）**
+2. **`core/config-generator.js`（C++ 语义层）**
    - 标识符合法性、C++ 关键字、保留名（`Background` / `Count`）、重名；
    - `tags` 追加项不能与原生五项（`Window` / `Scene` / `Component` / `Field` / `Void`）重名；
    - 至少一个主题；
@@ -204,7 +205,8 @@ CXXCSS/
     "资源库配置：由 Golden 读取并生成 src/asset/InkingAssetLibrary.cpp，是本项目资源的唯一真相源。",
     "assets[].assetId：不重复的资源编号（正整数；0 保留为无效）。",
     "assets[].name：相对资源根（Asset/）的路径，子文件夹以 / 分隔，如 Icon/inking-logo.png。",
-    "assets[].remarks：资源备注，可为空字符串。"
+    "assets[].remarks：资源备注，可为空字符串。",
+    "编号 1（Icon/inking-logo.png）与编号 2（Font/LXGWWenKaiLite-Regular.ttf）是 Golden 默认资源，不可改动或移除。"
   ],
   "schema": "cxxcss-asset-library",
   "version": 1,
@@ -213,6 +215,11 @@ CXXCSS/
       "assetId": 1,
       "name": "Icon/inking-logo.png",
       "remarks": "示例图标（Golden 默认提供）"
+    },
+    {
+      "assetId": 2,
+      "name": "Font/LXGWWenKaiLite-Regular.ttf",
+      "remarks": "项目默认字体（LXGW WenKai Lite）"
     }
   ]
 }
@@ -223,18 +230,71 @@ CXXCSS/
 | `$comment` | 否 | 字符串或字符串数组；资源库文件自己的注释，写回时保留 |
 | `schema` | 建议 | 写了必须是 `"cxxcss-asset-library"` |
 | `version` | 建议 | 写了必须是 `1` |
-| `assets` | 否 | 数组，缺省视为 `[]`（空资源库） |
+| `assets` | 否 | 数组，缺省视为 `[]`；但必须包含下述两个 Golden 默认资源，否则校验报错 |
 | `assets[].assetId` | 是 | 1–4294967295 的整数，不重复；`0` 保留为无效 |
 | `assets[].name` | 是 | 相对 `Asset/` 的路径（子文件夹 + 文件名），不重复；不能以 `/`、`\` 或盘符开头，不能含空段、`.` / `..`、控制字符，不能以 `/` 结尾；写入 `\` 时读取归一为 `/` |
 | `assets[].remarks` | 否 | 字符串，可为空串；不能含控制字符或换行 |
+| `assets[].atlasAssetId` | 否 | 整数，缺省 `0`；`0` 表示独立文件资源（普通资源，图集大图本身也属于这种）；非 `0` 表示图集子图，值指向所属图集页条目的 `assetId`。必须指向存在的独立资源，不能指向自己，也不能指向另一个图集子图（禁止图集套图集） |
+| `assets[].atlasX` / `atlasY` | 条件 | 图集子图必填，`0–2147483647` 的整数（TexturePacker frame 的 x / y）；独立资源必须省略或为 `0` |
+| `assets[].atlasW` / `atlasH` | 条件 | 图集子图必填，`1–2147483647` 的整数（frame 的 w / h）；独立资源必须省略或为 `0` |
+
+### 4.1 两个默认资源（锁定，不可改动/移除）
+
+Golden 自带两个默认资源，由 `core/project-document.js` 的 `DEFAULT_ASSETS` 与 `core/asset-generator.js` 的 `DEFAULT_ASSETS` 定义（两处必须保持一致）：
+
+| assetId | name | remarks |
+| --- | --- | --- |
+| `1` | `Icon/inking-logo.png` | `示例图标（Golden 默认提供）` |
+| `2` | `Font/LXGWWenKaiLite-Regular.ttf` | `项目默认字体（LXGW WenKai Lite）` |
+
+锁定规则（文档校验层与生成器校验层各自强制，不能只靠界面禁按钮）：
+
+- `assets` 必须同时包含这两项；缺任一项报错「缺少默认资源 #N「…」（Golden 默认资源不可移除）」。
+- 这两项的 `assetId`、`name`、`remarks` 都不能改动；把编号配给别的名称、把默认名称配到别的编号、或改动默认备注都会报错（错误路径指向对应条目）。
+- 默认资源不要求在数组前两位，但通常保持 `1`、`2` 在最前，其余资源从 `3` 起递增。
+- 界面中默认资源行带「默认」标识，备注只读，移除按钮禁用；`removeAssetEntry` / `updateAssetRemarks` 也有双保险判断。
+- 「用默认配置覆盖」与新建项目写入的默认 `AssetLibrary.json` 包含这两项，不再写空资源库。
 
 约定：
 
 - 资源文件本体放在 `Asset/<name>`；导入资源时 Golden 会把文件复制到该位置并登记条目。
-- 编号由 Golden 在导入时分配：现有最大 `assetId + 1`。
-- 移除条目只从 JSON 移出登记，不删除 `Asset/` 里的文件。
+- 编号由 Golden 在导入时分配：现有最大 `assetId + 1`；默认资源占用了 1、2，普通资源从 3 起。
+- 默认资源不可移除；普通资源移除条目只从 JSON 移出登记，不删除 `Asset/` 里的文件。
 - 只读模式下不能导入资源，但可查看与导出 `AssetLibrary.json`。
 - 未知字段（顶层或条目内）一律报错；错误路径形如 `AssetLibrary.json · assets[0].name`。
+
+### 4.2 图集条目（大图 + 子图）
+
+图集由 Golden 从 TexturePacker 导出的图集 JSON + 大图导入，拆成两类条目：
+
+```json
+{
+  "assetId": 3,
+  "name": "Atlas/ui_atlas.png",
+  "remarks": "主界面图集"
+},
+{
+  "assetId": 4,
+  "name": "btn_ok.png",
+  "remarks": "主界面图集",
+  "atlasAssetId": 3,
+  "atlasX": 0,
+  "atlasY": 0,
+  "atlasW": 32,
+  "atlasH": 16
+}
+```
+
+约定：
+
+- **图集大图**本身就是一条普通资源条目：`atlasAssetId = 0`（省略不写），`name` 是真实文件路径（例如 `Atlas/ui_atlas.png`，对应 `Asset/Atlas/ui_atlas.png`）。
+- **每个小图（子图）**是一条逻辑资源条目：`assetId` 由 Golden 新分配；`name` 取 sprite 名并保证唯一（默认使用 TexturePacker 帧名，撞名时自动加 `_2`、`_3` 后缀，也可在导入面板里改名）；`atlasAssetId` 指向图集大图的 `assetId`；`atlasX` / `atlasY` / `atlasW` / `atlasH` 取 frame 的 `x` / `y` / `w` / `h`。
+- 子图不单独对应磁盘文件，运行时按 `(atlasX, atlasY, atlasW, atlasH)` 从图集页裁剪；`name` 只作唯一逻辑名。
+- **禁止套娃与自指**：`atlasAssetId` 不能等于自身 `assetId`，也不能指向任何 `atlasAssetId != 0` 的条目；指向不存在的条目同样报错。
+- 独立资源（`atlasAssetId` 为 0 或省略）不能填写非零的 `atlasX/Y/W/H`；两个默认资源不能作为图集子图。
+- 导入时强制校验 TexturePacker 的两个默认开关：帧带 `"rotated": true`（Rotate 旋转）或 `"trimmed": true`（Trim 裁剪透明边）时**整份导入被拒绝**，提示用户在 TexturePacker 导出设置里关闭 Rotate 与 Trim 后重新导出；`AssetLibrary.json` 里不保存这两个标记。
+- 解析 `frame` 时以 `meta.size`（若提供）与大图实际像素尺寸（PNG/GIF 从文件头读取）校验边界，矩形越界或图片尺寸与 `meta.size` 不一致都会拒绝导入。
+- 图集导入的切图清单不额外落盘：运行大图在 `Asset/<子文件夹>/`（默认 `Atlas/`），条目信息只存在 `AssetLibrary.json`。
 
 ## 5. 缺失文件时的行为
 
@@ -242,10 +302,10 @@ Golden 打开 CXXCSS 文件夹时：
 
 | 情况 | 行为 |
 | --- | --- |
-| `config.json` 不存在 | 询问是否初始化：确认后写默认 `config.json`、默认 `InkingConfig.json`、默认 `AssetLibrary.json`，并创建 `Asset/` 与空的组件文件夹（Button / Panel / Label / Image / Text / Theme / Atlas） |
+| `config.json` 不存在 | 询问是否初始化：确认后写默认 `config.json`、默认 `InkingConfig.json`、默认 `AssetLibrary.json`（含两个默认资源），并创建 `Asset/` 与空的组件文件夹（Button / Panel / Label / Image / Text / Theme / Atlas） |
 | `config.json` 存在但 `InkingConfig.json` 不存在 | 询问是否创建默认 `InkingConfig.json`；不确认则取消打开 |
-| `AssetLibrary.json` 不存在 | 不报错，按空资源库（`assets: []`）打开；首次修改资源库或保存时创建该文件 |
-| 任一文件读取/校验失败 | 显示错误页，列出带文件前缀的错误；可「重新读取」或「用默认配置覆盖」（可写模式，会清空 `AssetLibrary.json` 为默认空库） |
+| `AssetLibrary.json` 不存在 | 不报错，按默认资源库（含编号 1、2 两个默认资源）打开；首次修改资源库或保存时创建该文件 |
+| 任一文件读取/校验失败 | 显示错误页，列出带文件前缀的错误（含默认资源被删除/改动）；可「重新读取」或「用默认配置覆盖」（可写模式，会把 `AssetLibrary.json` 重置为含两个默认资源的默认库） |
 | 拒绝初始化/覆盖 | 不改动用户的任何文件；保持之前的页面状态 |
 
 ## 6. 生成到哪

@@ -1,6 +1,6 @@
 # InkingConfig.h 生成契约
 
-`Golden/ProtoWeb/generator.js` 的产物是 `include/InkingConfig.h`。这份文档是生成器的
+`Golden/ProtoWeb/core/config-generator.js` 的产物是 `include/InkingConfig.h`。这份文档是生成器的
 对外契约；改生成格式、字段或校验规则前先对照这一页。
 
 ## 1. 文件骨架
@@ -165,8 +165,8 @@ private:
 - `InkingTheme::colors` 数组长度绑定 `static_cast<unsigned int>(ColorKey::Count)`；
   `_kThemes` 每一项按 `ColorKey` 顺序写入颜色值，并与 `ThemeKey` 一一对应。
 - 类内 `static_assert` 校验 `_kThemes` 项数等于 `ThemeKey::Count`。
-- 生成前由 `project.js` 保证每个 theme 的 `colors` 键集合与 `colorKeys` 完全一致，由
-  `generator.js` 再校验一次长度与索引。
+- 生成前由 `core/project-document.js` 保证每个 theme 的 `colors` 键集合与 `colorKeys` 完全一致，由
+  `core/config-generator.js` 再校验一次长度与索引。
 
 ## 4. 默认值（与仓库 `CXXCSS/` 样例一致）
 
@@ -186,7 +186,7 @@ private:
 
 ## 5. 生成前校验清单
 
-`generator.js` 会逐项拒绝：
+`core/config-generator.js` 会逐项拒绝：
 
 **标识符与命名（`ColorKey`、`ThemeKey`、`Tag`）**
 - 非空、C++ 标识符（ASCII 字母/下划线开头，仅字母数字下划线）；
@@ -219,7 +219,7 @@ private:
 - 名称失焦自动去首尾空格；
 - 生成目录（`config.json`）非空且不含控制字符/换行。
 
-所有校验错误在 `build(spec)` 中带 `path` 返回；`app.js` 的 `mapErrorPath` 将其映射回
+所有校验错误在 `build(spec)` 中带 `path` 返回；`app/config-model.js` 的 `mapErrorPath` 将其映射回
 表单字段的 `data-path`（例如 `colorKeys[3]` → `colorKey:<id>`、`themes[1].name` → `theme:<id>`、
 `tags[0]` → `tag:<id>`、`zoomLevels[0]` → `zoomLevel:<id>`；`projectAssetPath` / `assetPath` / `assetEncryption` 原样映射到同名字段）。
 
@@ -231,11 +231,9 @@ private:
 
    ```bash
    cd Golden/ProtoWeb
-   node --check generator.js
-   node --check project.js
-   node --check app.js
+   for f in core/*.js app/*.js; do node --check "$f"; done
    node -e '
-   const fs=require("fs"), P=require("./project.js"), G=require("./generator.js");
+   const fs=require("fs"), P=require("./core/project-document.js"), G=require("./core/config-generator.js");
    const pv=P.projectDocumentToView(P.parseProjectDocument(fs.readFileSync("../../CXXCSS/config.json","utf8")).doc);
    const tv=P.inkingDocumentToView(P.parseInkingConfigDocument(fs.readFileSync("../../CXXCSS/InkingConfig.json","utf8")).doc);
    const spec={

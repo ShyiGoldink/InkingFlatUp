@@ -1,0 +1,266 @@
+/* Golden / ProtoWeb · styles/responsive.css
+ * 外壳与配置视图的响应式断点（按加载顺序位于 asset.css 之前，保持原有级联顺序）。 */
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1280px) {
+  .app-shell {
+    grid-template-columns: 198px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    padding: 18px 10px 18px 14px;
+  }
+
+  .workspace {
+    padding: 16px 18px 18px 14px;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1.04fr) minmax(320px, 0.96fr);
+  }
+}
+
+@media (max-width: 1040px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  .app-shell {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebar {
+    overflow: visible;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 11px 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-soft);
+    background: rgba(255, 255, 255, 0.55);
+  }
+
+  .sidebar-head {
+    padding: 0;
+  }
+
+  .sidebar-title {
+    margin-top: 1px;
+    font-size: 13px;
+  }
+
+  .target-list {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tree-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .tree-dir {
+    padding: 0;
+  }
+
+  .target-item {
+    width: auto;
+    align-items: center;
+    padding: 6px 10px 6px 8px;
+  }
+
+  .target-desc {
+    display: none;
+  }
+
+  .sidebar-foot {
+    display: none;
+  }
+
+  .sidebar-status {
+    margin-top: 1px;
+  }
+
+  .btn-sidebar {
+    width: auto;
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 11px;
+  }
+
+  .project-tree {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tree-root {
+    padding: 0 4px;
+  }
+
+  .tree-item {
+    margin-left: 0;
+    padding: 5px 8px;
+    align-items: center;
+  }
+
+  .tree-folder .folder-icon {
+    margin-top: 0;
+  }
+
+  .tree-item .file-badge {
+    min-width: 23px;
+    height: 23px;
+  }
+
+  .tree-tag {
+    margin-top: 0;
+  }
+
+  .tree-empty {
+    margin-left: 0;
+    padding: 7px 9px;
+  }
+
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 16px;
+  }
+
+  .editor-pane {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .preview-pane {
+    min-height: 52vh;
+    max-height: 72vh;
+  }
+
+  .preview-card {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .top-actions {
+    flex-wrap: wrap;
+  }
+
+  .top-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .card {
+    padding: 16px 14px 14px;
+  }
+
+  .card-head {
+    flex-wrap: wrap;
+  }
+
+  .row-desc {
+    display: none;
+  }
+
+  .color-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .color-row .field-error {
+    grid-column: 1;
+    margin-top: 0;
+  }
+
+  .color-panel-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .option-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .segmented {
+    align-self: flex-start;
+  }
+
+  .backdrop-control {
+    width: 100%;
+  }
+
+  .asset-control {
+    width: 100%;
+  }
+
+  .initial-theme-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .size-grid {
+    flex-wrap: wrap;
+  }
+
+  .size-times {
+    display: none;
+  }
+
+  .size-field {
+    flex: 1 1 100%;
+  }
+
+  .preset-btn.swap {
+    margin-left: 0;
+  }
+
+  .output-path-row {
+    flex-direction: column;
+  }
+
+  .output-path-result {
+    max-width: none;
+    width: 100%;
+  }
+
+  .output-bind-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+

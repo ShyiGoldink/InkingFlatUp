@@ -17,9 +17,24 @@
   var DEFAULT_DIRECTORY = '../include';
   var DEFAULT_SOURCE_DIRECTORY = '../src/asset';
   var MAX_ASSET_ID = 4294967295;
+  // 图集坐标直接落到 C++ InkingAssetEntry 的 int atlasX/Y/W/H，上限取 32 位有符号整数
+  var ATLAS_INT_MAX = 2147483647;
+  var ATLAS_COORD_KEYS = ['atlasX', 'atlasY', 'atlasW', 'atlasH'];
+  var ASSET_ENTRY_KEYS = ['assetId', 'name', 'remarks', 'atlasAssetId', 'atlasX', 'atlasY', 'atlasW', 'atlasH'];
   var DEFAULT_PROJECT_ASSET_PATH = 'Asset';
   var DEFAULT_ASSET_FOLDER = 'Asset';
   var DEFAULT_COMPONENT_FOLDERS = ['Button', 'Panel', 'Label', 'Image', 'Text', 'Theme', 'Atlas'];
+  // Golden 默认提供的两个资源：锁定在资源库中，不可改动编号/名称/备注，也不可移除
+  var DEFAULT_ICON_ASSET_ID = 1;
+  var DEFAULT_ICON_ASSET_NAME = 'Icon/inking-logo.png';
+  var DEFAULT_ICON_REMARKS = '示例图标（Golden 默认提供）';
+  var DEFAULT_FONT_ASSET_ID = 2;
+  var DEFAULT_FONT_ASSET_NAME = 'Font/LXGWWenKaiLite-Regular.ttf';
+  var DEFAULT_FONT_REMARKS = '项目默认字体（LXGW WenKai Lite）';
+  var DEFAULT_ASSETS = [
+    { assetId: DEFAULT_ICON_ASSET_ID, name: DEFAULT_ICON_ASSET_NAME, remarks: DEFAULT_ICON_REMARKS },
+    { assetId: DEFAULT_FONT_ASSET_ID, name: DEFAULT_FONT_ASSET_NAME, remarks: DEFAULT_FONT_REMARKS }
+  ];
   var DEFAULT_PROJECT_COMMENTS = [
     'Golden 项目配置：只描述项目本身（生成到哪里），不包含 InkingConfig 的主题 / 颜色 / 设计 / 窗口。',
     'CXXCSS 文件夹即项目：config.json（本文件）+ InkingConfig.json（InkingConfig 配置）+ 若干组件文件夹。',
@@ -36,8 +51,124 @@
     '资源库配置：由 Golden 读取并生成 src/asset/InkingAssetLibrary.cpp，是本项目资源的唯一真相源。',
     'assets[].assetId：不重复的资源编号（正整数；0 保留为无效）。',
     'assets[].name：相对资源根（Asset/）的路径，子文件夹以 / 分隔，如 Icon/inking-logo.png。',
-    'assets[].remarks：资源备注，可为空字符串。'
+    'assets[].remarks：资源备注，可为空字符串。',
+    'assets[].atlasAssetId：0 或不写表示独立资源（图集大图也是独立资源）；非 0 表示图集子图，指向图集页条目的 assetId，并配 atlasX/atlasY/atlasW/atlasH（TexturePacker frame 的 x/y/w/h）；不能指向自己或另一个子图。',
+    '编号 1（Icon/inking-logo.png）与编号 2（Font/LXGWWenKaiLite-Regular.ttf）是 Golden 默认资源，不可改动或移除。'
   ];
+
+  function createDefaultAssets() {
+    return DEFAULT_ASSETS.map(function (item) {
+      return { assetId: item.assetId, name: item.name, remarks: item.remarks };
+    });
+  }
+
+  // 是否属于默认资源（按编号或名称任一命中；用于 UI 锁定与保险判断）
+  function isDefaultAssetEntry(entry) {
+    if (!entry || typeof entry !== 'object') {
+      return false;
+    }
+    var name = typeof entry.name === 'string' ? normalizeAssetName(entry.name) : null;
+    return DEFAULT_ASSETS.some(function (item) {
+      return entry.assetId === item.assetId || name === item.name;
+    });
+  }
+
+  // 是否图集子图（atlasAssetId 非 0）
+  function isAtlasSpriteEntry(entry) {
+    return !!entry && typeof entry === 'object' &&
+      typeof entry.atlasAssetId === 'number' && entry.atlasAssetId !== 0;
+  }
+
+  function hasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  // 单条目内的图集字段校验；返回规范化后的 atlasAssetId（0 = 独立资源/图集页）
+  // 需要跨条目的"指向存在 / 不能嵌套"由 validateAtlasReferences 另行检查
+  function validateEntryAtlasFields(item, base, errors) {
+    var atlasId = 0;
+    if (hasOwn(item, 'atlasAssetId')) {
+      var rawId = item.atlasAssetId;
+      if (typeof rawId !== 'number' || !Number.isInteger(rawId) ||
+          rawId < 0 || rawId > MAX_ASSET_ID) {
+        errors.push({
+          path: base + '.atlasAssetId',
+          message: 'atlasAssetId 必须是 0–' + MAX_ASSET_ID + ' 的整数（0 表示独立资源/图集页）'
+        });
+        return 0;
+      }
+      atlasId = rawId;
+    }
+    if (atlasId === 0) {
+      ATLAS_COORD_KEYS.forEach(function (key) {
+        if (hasOwn(item, key) && item[key] !== 0) {
+          errors.push({
+            path: base + '.' + key,
+            message: '独立资源（atlasAssetId 为 0 或未写）不能填写 ' + key + '；图集坐标只用于图集子图'
+          });
+        }
+      });
+      return 0;
+    }
+    ['atlasX', 'atlasY'].forEach(function (key) {
+      if (!hasOwn(item, key)) {
+        errors.push({ path: base + '.' + key, message: '图集子图缺少 ' + key + '（frame 的 x/y）' });
+      } else if (typeof item[key] !== 'number' || !Number.isInteger(item[key]) ||
+                 item[key] < 0 || item[key] > ATLAS_INT_MAX) {
+        errors.push({ path: base + '.' + key, message: key + ' 必须是 0–' + ATLAS_INT_MAX + ' 的整数' });
+      }
+    });
+    ['atlasW', 'atlasH'].forEach(function (key) {
+      if (!hasOwn(item, key)) {
+        errors.push({ path: base + '.' + key, message: '图集子图缺少 ' + key + '（frame 的 w/h）' });
+      } else if (typeof item[key] !== 'number' || !Number.isInteger(item[key]) ||
+                 item[key] < 1 || item[key] > ATLAS_INT_MAX) {
+        errors.push({ path: base + '.' + key, message: key + ' 必须是 1–' + ATLAS_INT_MAX + ' 的整数' });
+      }
+    });
+    if (hasOwn(item, 'assetId') && item.assetId === atlasId) {
+      errors.push({ path: base + '.atlasAssetId', message: 'atlasAssetId 不能指向自己' });
+    }
+    return atlasId;
+  }
+
+  // 跨条目图集引用：目标必须存在且不能是另一个图集子图（禁止图集套图集）
+  function validateAtlasReferences(assets, errors) {
+    var byId = new Map();
+    assets.forEach(function (item, index) {
+      if (isPlainObject(item) && typeof item.assetId === 'number' &&
+          Number.isInteger(item.assetId) && !byId.has(item.assetId)) {
+        byId.set(item.assetId, index);
+      }
+    });
+    assets.forEach(function (item, index) {
+      if (!isPlainObject(item)) {
+        return;
+      }
+      var atlasId = item.atlasAssetId;
+      if (typeof atlasId !== 'number' || !Number.isInteger(atlasId) || atlasId <= 0) {
+        return;
+      }
+      if (item.assetId === atlasId) {
+        return; // 自指已由 validateEntryAtlasFields 报过
+      }
+      if (!byId.has(atlasId)) {
+        errors.push({
+          path: 'assets[' + index + '].atlasAssetId',
+          message: 'atlasAssetId 指向的资源不存在：' + atlasId
+        });
+        return;
+      }
+      var targetIndex = byId.get(atlasId);
+      var target = assets[targetIndex];
+      if (typeof target.atlasAssetId === 'number' && target.atlasAssetId !== 0) {
+        errors.push({
+          path: 'assets[' + index + '].atlasAssetId',
+          message: 'atlasAssetId 不能指向图集子图 assets[' + targetIndex + ']（图集子图不能再套图集）'
+        });
+      }
+    });
+  }
 
   function normalizeHex(value) {
     if (typeof value !== 'string') {
@@ -395,6 +526,63 @@
     return errors;
   }
 
+  // 默认资源锁定校验：必须存在两个默认资源，且编号/名称/备注不能被改动
+  function validateDefaultAssets(assets, errors) {
+    DEFAULT_ASSETS.forEach(function (def) {
+      var byId = -1;
+      var byName = -1;
+      assets.forEach(function (item, index) {
+        if (!isPlainObject(item)) {
+          return;
+        }
+        if (item.assetId === def.assetId) {
+          byId = index;
+        }
+        if (typeof item.name === 'string' && normalizeAssetName(item.name) === def.name) {
+          byName = index;
+        }
+      });
+      if (byId === -1 && byName === -1) {
+        errors.push({
+          path: 'assets',
+          message: '缺少默认资源 #' + def.assetId + '「' + def.name + '」（Golden 默认资源不可移除）'
+        });
+        return;
+      }
+      if (byId === -1) {
+        errors.push({
+          path: 'assets[' + byName + '].assetId',
+          message: '默认资源「' + def.name + '」的编号必须是 ' + def.assetId + '，不能改动'
+        });
+        return;
+      }
+      if (typeof assets[byId].name === 'string' && normalizeAssetName(assets[byId].name) !== def.name) {
+        errors.push({
+          path: 'assets[' + byId + '].name',
+          message: '编号 ' + def.assetId + ' 是默认资源「' + def.name + '」，名称不能改动'
+        });
+      }
+      if (assets[byId].remarks !== def.remarks) {
+        errors.push({
+          path: 'assets[' + byId + '].remarks',
+          message: '默认资源「' + def.name + '」的备注不可改动（应为「' + def.remarks + '」）'
+        });
+      }
+      if (typeof assets[byId].atlasAssetId === 'number' && assets[byId].atlasAssetId !== 0) {
+        errors.push({
+          path: 'assets[' + byId + '].atlasAssetId',
+          message: '默认资源「' + def.name + '」是独立资源，不能作为图集子图（atlasAssetId 必须为 0 或不写）'
+        });
+      }
+      if (byName !== -1 && byName !== byId) {
+        errors.push({
+          path: 'assets[' + byName + '].assetId',
+          message: '默认资源「' + def.name + '」的编号必须是 ' + def.assetId + '，不能改动'
+        });
+      }
+    });
+  }
+
   function validateAssetLibraryDocument(doc) {
     var errors = [];
     if (!isPlainObject(doc)) {
@@ -425,7 +613,7 @@
         errors.push({ path: base, message: '资源项必须是对象' });
         return;
       }
-      unknownKeysError(item, ['assetId', 'name', 'remarks'], base, errors);
+      unknownKeysError(item, ASSET_ENTRY_KEYS, base, errors);
 
       if (!Object.prototype.hasOwnProperty.call(item, 'assetId')) {
         errors.push({ path: base + '.assetId', message: '缺少 assetId（不重复的正整数；0 保留为无效）' });
@@ -461,7 +649,12 @@
           errors.push({ path: base + '.remarks', message: 'remarks 不能包含控制字符或换行' });
         }
       }
+
+      validateEntryAtlasFields(item, base, errors);
     });
+
+    validateAtlasReferences(assets, errors);
+    validateDefaultAssets(assets, errors);
 
     return errors;
   }
@@ -619,7 +812,14 @@
       return {
         assetId: item.assetId,
         name: normalizeAssetName(item.name),
-        remarks: typeof item.remarks === 'string' ? item.remarks : ''
+        remarks: typeof item.remarks === 'string' ? item.remarks : '',
+        atlasAssetId: typeof item.atlasAssetId === 'number' && item.atlasAssetId !== 0
+          ? item.atlasAssetId
+          : 0,
+        atlasX: typeof item.atlasX === 'number' ? item.atlasX : 0,
+        atlasY: typeof item.atlasY === 'number' ? item.atlasY : 0,
+        atlasW: typeof item.atlasW === 'number' ? item.atlasW : 0,
+        atlasH: typeof item.atlasH === 'number' ? item.atlasH : 0
       };
     });
     return {
@@ -636,17 +836,26 @@
     doc.schema = ASSET_LIBRARY_SCHEMA;
     doc.version = VERSION;
     doc.assets = (Array.isArray(view.assets) ? view.assets : []).map(function (entry) {
-      return {
+      var item = {
         assetId: entry.assetId,
         name: normalizeAssetName(entry.name),
         remarks: typeof entry.remarks === 'string' ? entry.remarks : ''
       };
+      // 独立资源保持原来的三字段写法；图集子图才写 atlas* 五项
+      if (typeof entry.atlasAssetId === 'number' && entry.atlasAssetId !== 0) {
+        item.atlasAssetId = entry.atlasAssetId;
+        item.atlasX = entry.atlasX;
+        item.atlasY = entry.atlasY;
+        item.atlasW = entry.atlasW;
+        item.atlasH = entry.atlasH;
+      }
+      return item;
     });
     return doc;
   }
 
   function createDefaultAssetLibraryDocument() {
-    return assetLibraryViewToDocument({ assets: [] }, DEFAULT_ASSET_LIBRARY_COMMENTS);
+    return assetLibraryViewToDocument({ assets: createDefaultAssets() }, DEFAULT_ASSET_LIBRARY_COMMENTS);
   }
 
   function createDefaultInkingConfigDocument(genSpec) {
@@ -704,12 +913,24 @@
     DEFAULT_DIRECTORY: DEFAULT_DIRECTORY,
     DEFAULT_SOURCE_DIRECTORY: DEFAULT_SOURCE_DIRECTORY,
     MAX_ASSET_ID: MAX_ASSET_ID,
+    ATLAS_INT_MAX: ATLAS_INT_MAX,
+    ASSET_ENTRY_KEYS: ASSET_ENTRY_KEYS,
     DEFAULT_PROJECT_ASSET_PATH: DEFAULT_PROJECT_ASSET_PATH,
     DEFAULT_ASSET_FOLDER: DEFAULT_ASSET_FOLDER,
     DEFAULT_COMPONENT_FOLDERS: DEFAULT_COMPONENT_FOLDERS,
+    DEFAULT_ICON_ASSET_ID: DEFAULT_ICON_ASSET_ID,
+    DEFAULT_ICON_ASSET_NAME: DEFAULT_ICON_ASSET_NAME,
+    DEFAULT_ICON_REMARKS: DEFAULT_ICON_REMARKS,
+    DEFAULT_FONT_ASSET_ID: DEFAULT_FONT_ASSET_ID,
+    DEFAULT_FONT_ASSET_NAME: DEFAULT_FONT_ASSET_NAME,
+    DEFAULT_FONT_REMARKS: DEFAULT_FONT_REMARKS,
+    DEFAULT_ASSETS: DEFAULT_ASSETS,
     DEFAULT_PROJECT_COMMENTS: DEFAULT_PROJECT_COMMENTS,
     DEFAULT_INKING_COMMENTS: DEFAULT_INKING_COMMENTS,
     DEFAULT_ASSET_LIBRARY_COMMENTS: DEFAULT_ASSET_LIBRARY_COMMENTS,
+    createDefaultAssets: createDefaultAssets,
+    isDefaultAssetEntry: isDefaultAssetEntry,
+    isAtlasSpriteEntry: isAtlasSpriteEntry,
     normalizeHex: normalizeHex,
     normalizeAssetName: normalizeAssetName,
     assetPathError: assetPathError,

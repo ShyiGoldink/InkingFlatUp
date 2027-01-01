@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Golden · ProtoWeb — CXXCSS 项目生成器</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/config.css">
+  <link rel="stylesheet" href="styles/responsive.css">
+  <link rel="stylesheet" href="styles/asset.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">G</div>
+      <img class="brand-mark" src="assets/logo.png" alt="" width="38" height="38" aria-hidden="true">
       <div class="brand-text">
         <div class="brand-line">
           <span class="brand-name">Golden</span>
@@ -124,12 +128,30 @@
 
   <input type="file" id="projectFallbackInput" webkitdirectory directory multiple hidden>
   <input type="file" id="assetImportInput" multiple hidden>
+  <input type="file" id="atlasJsonInput" accept=".json,application/json" hidden>
+  <input type="file" id="atlasImageInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="generator.js"></script>
-  <script src="asset-generator.js"></script>
-  <script src="project.js"></script>
-  <script src="app.js"></script>
+  <!-- core：纯逻辑（无 DOM / 无文件系统，Node 可直接 require） -->
+  <script src="core/config-generator.js"></script>
+  <script src="core/asset-generator.js"></script>
+  <script src="core/project-document.js"></script>
+  <script src="core/atlas-parser.js"></script>
+  <!-- app：浏览器层（按依赖顺序加载；文件协议打开，不使用 ES Module） -->
+  <script src="app/util.js"></script>
+  <script src="app/dom.js"></script>
+  <script src="app/fs.js"></script>
+  <script src="app/config-model.js"></script>
+  <script src="app/asset-model.js"></script>
+  <script src="app/preview.js"></script>
+  <script src="app/config-render.js"></script>
+  <script src="app/asset-render.js"></script>
+  <script src="app/asset-preview.js"></script>
+  <script src="app/config-controller.js"></script>
+  <script src="app/asset-controller.js"></script>
+  <script src="app/shell.js"></script>
+  <script src="app/session.js"></script>
+  <script src="app/app.js"></script>
 </body>
 </html>
