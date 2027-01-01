@@ -1,6 +1,9 @@
 #include <scene/InkingScene.h>
 
+#include <detail/InkingGeometry.h>
 #include <field/InkingField.h>
+#include <layout/InkingLayout.h>
+#include <render/InkingBatch.h>
 #include <InkingConfig.h>
 #include <thread/TaskQueue.h>
 #include <dataStruct/TaskStruct.h>
@@ -16,6 +19,8 @@ namespace {
 
 constexpr double kAnimationEpsilon = 1e-9;
 constexpr int kMaxAnimationCatchUpPerFrame = 64;
+// 同一次 FlushLayouts 内允许的最大收敛趟数：防用户脚本在尺寸钩子里与布局互相对抗造成死循环
+constexpr int kMaxLayoutPassesPerFlush = 4;
 
 struct PendingDecoration {
     InkingWidget* node = nullptr;
@@ -74,6 +79,27 @@ InkingPointerHandler* PointerSink(InkingWidget* node) noexcept {
 
 InkingKeyboardTarget* KeyboardSink(InkingWidget* node) noexcept {
     return dynamic_cast<InkingKeyboardTarget*>(node);
+}
+
+// 与 InkingWidget.cpp 的 HitClipLocalRect 同一套逆变换公式，保证递归命中与线性命中裁剪口径一致
+bool PointInSubtreeClip(const InkingWidget& clipNode, float worldX, float worldY) noexcept {
+    const float centerX = static_cast<float>(clipNode.GetWidth()) * 0.5f;
+    const float centerY = static_cast<float>(clipNode.GetHeight()) * 0.5f;
+    const InkingShapeBounds bounds = clipNode.GetSubtreeClipBounds();
+    const InkingVec2 local = InkingInverseTransform(
+        clipNode.GetClipTransform(), worldX - clipNode.GetAbsX(),
+        worldY - clipNode.GetAbsY(), centerX, centerY);
+    return local.x >= bounds.x && local.y >= bounds.y
+        && local.x <= bounds.x + bounds.width && local.y <= bounds.y + bounds.height;
+}
+
+bool InsideAncestorClips(const InkingWidget& node, float worldX, float worldY) noexcept {
+    for (const InkingWidget* up = node.GetParent(); up != nullptr; up = up->GetParent()) {
+        if (up->HasSubtreeClip() && !PointInSubtreeClip(*up, worldX, worldY)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }
@@ -148,7 +174,55 @@ std::size_t InkingScene::RebuildRenderList() {
     return _drawList.size();
 }
 
+void InkingScene::FlushLayouts() {
+    if (_inLayoutFlush) {
+        return;
+    }
+    struct FlushFlagGuard {
+        bool& flag;
+        explicit FlushFlagGuard(bool& f) : flag(f) { flag = true; }
+        ~FlushFlagGuard() { flag = false; }
+    } guard(_inLayoutFlush);
+
+    for (int pass = 0; pass < kMaxLayoutPassesPerFlush; ++pass) {
+        if (!FlushLayoutsPass(this)) {
+            break;
+        }
+    }
+}
+
+bool InkingScene::FlushLayoutsPass(InkingWidget* node) {
+    if (node == nullptr) {
+        return false;
+    }
+    bool ranAny = false;
+    if (InkingLayout* layout = node->GetLayout()) {
+        if (layout->FlushIfDirty()) {
+            ranAny = true;
+        }
+    }
+
+    const std::vector<InkingWidget*> snapshot = node->GetChildren();
+    for (InkingWidget* child : snapshot) {
+        if (child == nullptr) {
+            continue;
+        }
+        // 上一节点布局写回若触发用户钩子摘除了兄弟节点，这里只比较指针值，确认还活着挂在 node 下再进入
+        const auto& live = node->GetChildren();
+        if (std::find(live.begin(), live.end(), child) == live.end()) {
+            continue;
+        }
+        if (FlushLayoutsPass(child)) {
+            ranAny = true;
+        }
+    }
+    return ranAny;
+}
+
 void InkingScene::sortDrawList() {
+    // 布局脏可能只来自尺寸变化（不冒泡 HierarchyDirty），所以放在 _hierarchyDirty 短路之前：
+    // QueryHit / Render / DispatchPointer / TickLogic 都会先过这里，保证用到的坐标是排好的。
+    FlushLayouts();
     if (!_hierarchyDirty) {
         return;
     }
@@ -348,6 +422,10 @@ InkingHitResult InkingScene::queryHitInternal(float designX,
         if (hit == nullptr) {
             continue;
         }
+        // 超出祖先裁剪区的子节点不可见也不可点：线性命中与 HitTestNode 一样要过祖先裁剪检查
+        if (!InsideAncestorClips(*hit, designX, designY)) {
+            continue;
+        }
         if (hit->IsHitPassThrough()) {
             if (passTarget == nullptr) {
                 passTarget = hit;
@@ -365,10 +443,12 @@ InkingHitResult InkingScene::queryHitInternal(float designX,
 void InkingScene::onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept {
     switch (type) {
         case InkingTreeBubble::HierarchyDirty:
+            layoutDirtyEvent.Emit(source, false);
             _hierarchyDirty = true;
             ++_structureGeneration;
             return;
         case InkingTreeBubble::Detach:
+            layoutDirtyEvent.Emit(source, false);
             ForgetNode(source);
             return;
         case InkingTreeBubble::SingleFocusRequest:
@@ -511,6 +591,25 @@ void InkingScene::Render(SDL_Renderer* renderer) {
         return;
     }
     sortDrawList();
+    inking_detail::BeginFrame(renderer);
+
+    bool clipActive = false;
+    InkingShapeBounds activeClip{};
+    const auto applyClip = [&](bool want, const InkingShapeBounds& rect) {
+        const bool same = want && clipActive && rect.x == activeClip.x
+            && rect.y == activeClip.y && rect.width == activeClip.width
+            && rect.height == activeClip.height;
+        if (want == clipActive && (same || !want)) {
+            return;
+        }
+        if (want) {
+            inking_detail::SetClipRect(renderer, rect);
+        } else {
+            inking_detail::ClearClipRect(renderer);
+        }
+        clipActive = want;
+        activeClip = rect;
+    };
 
     std::vector<PendingDecoration> pending;
     const auto flushDecorations = [&](InkingWidget* current) {
@@ -521,6 +620,10 @@ void InkingScene::Render(SDL_Renderer* renderer) {
             if (inside) {
                 break;
             }
+            InkingShapeBounds decorationClip{};
+            const bool wantClip =
+                inking_detail::AncestorClipInDevice(*back.node, decorationClip);
+            applyClip(wantClip, decorationClip);
             back.node->SubmitDecorationToRenderer(renderer, back.absX,
                                                   back.absY);
             pending.pop_back();
@@ -534,13 +637,21 @@ void InkingScene::Render(SDL_Renderer* renderer) {
         }
         const float absX = node->GetAbsX();
         const float absY = node->GetAbsY();
+        InkingShapeBounds wantedClip{};
+        const bool wantClip =
+            inking_detail::AncestorClipInDevice(*node, wantedClip);
+        applyClip(wantClip, wantedClip);
         node->SubmitToRenderer(renderer, absX, absY);
         if (node->HasRenderDecoration()) {
             pending.push_back(PendingDecoration{node, absX, absY});
         }
     }
     flushDecorations(nullptr);
+    if (clipActive) {
+        inking_detail::ClearClipRect(renderer);
+    }
     onRenderScene(renderer);
+    inking_detail::EndFrame();
 }
 
 bool InkingScene::SetField(InkingField* field) {

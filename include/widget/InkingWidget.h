@@ -3,8 +3,10 @@
 // 实现见 src/widget/InkingWidget.cpp。
 
 #include <dataStruct/InkingAnchorData.h>
+#include <dataStruct/InkingLayout.h>
 #include <dataStruct/InkingShapeSpec.h>
 #include <dataStruct/InkingTransform.h>
+#include <event/InkingEvent.h>
 #include <input/CursorShape.h>
 #include <input/InkingKeyboardTarget.h>
 #include <input/InkingPointerHandler.h>
@@ -20,6 +22,7 @@ struct SDL_Renderer;
 
 class InkingScene;
 class InkingWidget;
+class InkingLayout;
 
 namespace inking_detail {
 // 顶点缓存槽，此处仅前置声明
@@ -38,6 +41,11 @@ enum class InkingTreeBubble : std::uint8_t {
 // 组件节点，在场景中以树的形式存在
 class InkingWidget : public InkingAnchor {
 public:
+    // 布局脏事件：参数 1 为来源节点（结构冒泡时来源可能正在析构，监听者不得解引用！），
+    // 参数 2 为 true 表示尺寸变化、false 表示结构/可见性/摘除变化。
+    // 约定：监听者（如 InkingLayout）在回调里只标脏、不立即求解，等帧前统一 flush。
+    InkingEvent<InkingWidget*, bool> layoutDirtyEvent;
+
     // 虚析构 + 禁拷贝/移动：父子链与注册表不能出现指向同一对象的第二份关系
     ~InkingWidget() override;
     InkingWidget(const InkingWidget&) = delete;
@@ -106,8 +114,14 @@ public:
     virtual InkingWidget* HitTestNode(float worldX, float worldY) noexcept;
     // 是否由本容器统一负责整棵子树的命中（true 时子节点不单独进入外层命中扫描）
     virtual bool OwnsSubtreeHit() const noexcept { return false; }
-    // 是否把超出裁剪区的子孙命中裁掉
-    virtual bool HasSubtreeClip() const noexcept { return false; }
+    // 是否把超出裁剪区的子孙绘制/命中裁掉（默认由 _subtreeClip 决定，false）
+    virtual bool HasSubtreeClip() const noexcept { return _subtreeClip; }
+    // 开关子树裁剪；变化时标命中脏与重绘脏（InkingLayout 默认给拥有者打开）
+    void SetSubtreeClip(bool enabled) noexcept;
+    // 挂在拥有者上的布局对象（没有为 nullptr；由 InkingLayout 构造/析构自动登记与摘除）
+    InkingLayout* GetLayout() const noexcept { return _layout; }
+    // 被排列者选项：默认“不改变大小”（保守），子类可重写为读自己的 Data
+    virtual InkingLayoutItemMode GetLayoutItemMode() const noexcept { return InkingLayoutItemMode::Unchanged; }
     // 裁剪区矩形（相对本节点左上角的设计坐标），默认是自身整块矩形
     virtual InkingShapeBounds GetSubtreeClipBounds() const noexcept { return InkingShapeBounds{0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height)}; }
     // 裁剪区跟随的变换，默认取本节点对子树的变换
@@ -223,4 +237,10 @@ protected:
     bool _wantsLogicTick = false;
     //是否接受成为域焦点
     bool _acceptsBroadFocus = false;
+    //子树裁剪开关（HasSubtreeClip 默认读它；Grid 溢出/2px 溢出不可见依赖它）
+    bool _subtreeClip = false;
+    //本节点持有的 InkingLayout（非拥有指针，由 InkingLayout 构造/析构维护）
+    InkingLayout* _layout = nullptr;
+
+    friend class InkingLayout;
 };

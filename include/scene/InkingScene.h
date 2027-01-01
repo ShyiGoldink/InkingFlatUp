@@ -62,6 +62,8 @@ public:
     //返回补帧时追不上的次数，即由于要补的帧太多，导致无法补完的次数
     std::uint64_t GetAnimationCatchUpDropCount() const noexcept;
 
+    //在渲染/命中/派发前统一消费树内的脏布局（帧固定相位惰性重排；幂等，可手动调用立即生效）
+    void FlushLayouts();
     //更新绘制列表
     const std::vector<InkingWidget*>& BuildDrawList() noexcept;
     //当前绘制列表里有多少项，自检用
@@ -207,6 +209,10 @@ private:
     void sortDrawList();
     //深度优先将一棵子树重建到列表中
     void collectDrawList(InkingWidget* node);
+    //对 node 子树做一趟脏布局 flush（先本节点再子节点，子表摘除/析构安全），返回本趟是否执行过求解
+    bool FlushLayoutsPass(InkingWidget* node);
+    //防重入标志：布局写回若触发用户回调再调 BuildDrawList，不会无限套娃重排
+    bool _inLayoutFlush = false;
 
     //按z升序的绘制列表，z越小越先绘制越靠下
     std::vector<InkingWidget*> _drawList;

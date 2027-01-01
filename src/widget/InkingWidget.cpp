@@ -52,6 +52,10 @@ InkingWidget::InkingWidget(InkingWidget* parent, const InkingAnchorData& data,
 }
 
 InkingWidget::~InkingWidget() {
+    // 拥有者身上的 InkingLayout 成员在派生析构阶段已先析构退订；这里再清空事件兜底，
+    // 保证下面基类析构里摘除孩子/发 Detach 时不再回调到任何外部监听者。
+    layoutDirtyEvent.Clear();
+
     // 顺序要点：先把自己从树上摘干净，再销毁自己拥有的节点。
     // 因为所有权与父子关系已解耦，"我拥有的节点"完全可能是"我的父节点"，
     // 先销毁它的话，下面每一步都会踩到已死对象。
@@ -305,6 +309,10 @@ bool InkingWidget::Resize(int width, int height) noexcept {
     MarkHitDirty();
     MarkRepaintDirty();
     onSizeChanged();
+    // 尺寸变化不冒泡结构脏，但布局必须感知：自己的容器布局变了，祖先的布局也可能因本节点尺寸变化而要重算。
+    for (InkingWidget* node = this; node != nullptr; node = node->GetParent()) {
+        node->layoutDirtyEvent.Emit(this, true);
+    }
     return true;
 }
 
@@ -474,9 +482,23 @@ void InkingWidget::MarkHierarchyDirty() noexcept {
 }
 
 void InkingWidget::onTreeBubble(InkingTreeBubble type, InkingWidget* source) noexcept {
+    if (type == InkingTreeBubble::HierarchyDirty || type == InkingTreeBubble::Detach) {
+        // 在转发给父亲之前沿途发事件：旧父收到 Detach、新父收到 HierarchyDirty、
+        // 嵌套外层祖先也都会收到，监听者只标脏不立即读树。
+        layoutDirtyEvent.Emit(source, false);
+    }
     if (InkingWidget* parent = GetParent()) {
         parent->onTreeBubble(type, source);
     }
+}
+
+void InkingWidget::SetSubtreeClip(bool enabled) noexcept {
+    if (_subtreeClip == enabled) {
+        return;
+    }
+    _subtreeClip = enabled;
+    MarkHitDirty();
+    MarkRepaintDirty();
 }
 
 void InkingWidget::MarkStructureChanged() noexcept {
