@@ -1,0 +1,13 @@
+{
+  "$comment": [
+    "Golden 项目配置：只描述项目本身（生成到哪里），不包含 InkingConfig 的主题 / 颜色 / 设计 / 窗口。",
+    "CXXCSS 文件夹即项目：config.json（本文件）+ InkingConfig.json（InkingConfig 配置）+ 若干组件文件夹。",
+    "generate.directory：生成物输出目录，相对 CXXCSS 文件夹解释，默认 ../include。"
+  ],
+  "schema": "cxxcss-project",
+  "version": 1,
+  "generate": {
+    "directory": "../include",
+    "sourceDirectory": "../src/asset"
+  }
+}

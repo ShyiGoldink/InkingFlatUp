@@ -42,6 +42,12 @@ enum class ThemeKey : unsigned int {
     Count,                    // 哨兵
 };
 
+// 资源加密方式（目前只有 none；库里按方式实现不同解密）
+enum class EncryptionMethod : unsigned int {
+    None = 0,
+    Count,                    // 哨兵
+};
+
 struct InkingTheme {
     ThemeKey name;
     unsigned int colors[static_cast<unsigned int>(ColorKey::Count)];
@@ -78,8 +84,20 @@ public:
     static unsigned int Background() noexcept { return Color(ColorKey::Background); }
     static constexpr unsigned int Backdrop() noexcept { return _backdrop; }
     static constexpr bool IsFullScreen() noexcept { return _isFullScreen; }
+    // 窗口是否总是置顶
+    static constexpr bool AlwaysOnTop() noexcept { return _alwaysOnTop; }
     static constexpr int GetDesignWidth()noexcept{ return _designWidth;}
     static constexpr int GetDesignHeight() noexcept{return _designHeight;}
+    //自定义缩放档位表（升序、去重；未填写时返回占位数组，数量为 0）
+    static constexpr const float* ZoomLevels() noexcept { return _zoomLevels; }
+    //自定义缩放档位数量（0 表示未填写）
+    static constexpr unsigned int ZoomLevelCount() noexcept { return _zoomLevelCount; }
+    //项目资源位置（默认 CXXCSS 下的 Asset 文件夹；也可显式指定本机绝对路径；仅供 Golden 等工具使用，运行时项目不读取）
+    static constexpr const char* ProjectAssetPath() noexcept { return _projectAssetPath; }
+    //运行期资源目录（相对 exe 所在目录；默认 Asset）
+    static constexpr const char* AssetPath() noexcept { return _assetPath; }
+    //资源加密方式（当前默认 none）
+    static constexpr EncryptionMethod AssetEncryption() noexcept { return _assetEncryption; }
 
 private:
     static constexpr InkingTheme _kThemes[] = {
@@ -118,8 +136,19 @@ private:
     static constexpr unsigned int _backdrop = 0xFF000000u;
     //是否启动即全屏
     static constexpr bool _isFullScreen = false;
+    //窗口是否总是置顶
+    static constexpr bool _alwaysOnTop = false;
     //设计宽度
     static constexpr int _designWidth = 1080;
     //设计高度
     static constexpr int _designHeight = 720;
+    //自定义缩放档位（范围 [0.25, 4.0]，生成前去重升序；未填写时为占位 0.0f、数量 0）
+    static constexpr float _zoomLevels[1] = {0.0f};
+    static constexpr unsigned int _zoomLevelCount = 0;
+    //项目资源位置（相对 CXXCSS 解析，默认 Asset；值也可为本机绝对路径；仅 Golden 等工具使用）
+    static constexpr const char* _projectAssetPath = "Asset";
+    //运行期资源目录（相对 exe 所在目录，默认 Asset）
+    static constexpr const char* _assetPath = "Asset";
+    //资源加密方式（目前为 none）
+    static constexpr EncryptionMethod _assetEncryption = EncryptionMethod::None;
 };

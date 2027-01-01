@@ -1,0 +1,17 @@
+{
+  "$comment": [
+    "资源库配置：由 Golden 读取并生成 src/asset/InkingAssetLibrary.cpp，是本项目资源的唯一真相源。",
+    "assets[].assetId：不重复的资源编号（正整数；0 保留为无效）。",
+    "assets[].name：相对资源根（Asset/）的路径，子文件夹以 / 分隔，如 Icon/inking-logo.png。",
+    "assets[].remarks：资源备注，可为空字符串。"
+  ],
+  "schema": "cxxcss-asset-library",
+  "version": 1,
+  "assets": [
+    {
+      "assetId": 1,
+      "name": "Icon/inking-logo.png",
+      "remarks": "示例图标（Golden 默认提供）"
+    }
+  ]
+}

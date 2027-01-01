@@ -1,0 +1,62 @@
+{
+  "$comment": [
+    "InkingConfig 配置：由 Golden 读取后生成同级的 InkingConfig.h。",
+    "与 Golden 项目配置 config.json 分离：这里只管颜色键、主题、初始主题、设计尺寸、窗口选项。",
+    "颜色值为 8 位十六进制 AARRGGBB；colorKeys 按 ColorKey 枚举顺序列出，Background 固定第一位，Count 哨兵不写。",
+    "tags 只列追加在原生 Tag（Window / Scene / Component / Field / Void）之后的项；原生五项固定不可改。",
+    "themes[].colors 必须与 colorKeys 一一对应；currentTheme 必须是 themes 中某一项的 name。"
+  ],
+  "schema": "cxxcss-inking-config",
+  "version": 1,
+  "colorKeys": [
+    "Background",
+    "SurfaceWhite",
+    "SurfaceLow",
+    "SurfaceHigh",
+    "SurfaceLowest",
+    "Border",
+    "Accent",
+    "AccentHover",
+    "TextPrimary",
+    "TextSecondary",
+    "TextDisabled",
+    "TextOnAccent"
+  ],
+  "tags": [],
+  "themes": [
+    {
+      "name": "ModernBrightPurple",
+      "colors": {
+        "Background": "FFFCFAF8",
+        "SurfaceWhite": "FFFFFFFF",
+        "SurfaceLow": "FFF3F1EF",
+        "SurfaceHigh": "FFF8F6F4",
+        "SurfaceLowest": "FFEBE9E6",
+        "Border": "FFD1CDC8",
+        "Accent": "FF9380C2",
+        "AccentHover": "FFA28FD0",
+        "TextPrimary": "FF1C1C1C",
+        "TextSecondary": "FF585858",
+        "TextDisabled": "FF888888",
+        "TextOnAccent": "FFFFFFFF"
+      }
+    }
+  ],
+  "currentTheme": "ModernBrightPurple",
+  "design": {
+    "width": 1080,
+    "height": 720
+  },
+  "window": {
+    "borderless": false,
+    "transparent": false,
+    "roundedCorners": false,
+    "backdrop": "FF000000",
+    "fullscreen": false,
+    "alwaysOnTop": false
+  },
+  "zoomLevels": [],
+  "projectAssetPath": "Asset",
+  "assetPath": "Asset",
+  "assetEncryption": "none"
+}
