@@ -1,15 +1,21 @@
 #include <component/InkingComponent.h>
 
+#include <detail/InkingGeometry.h>
+#include <render/InkingBatch.h>
+#include <render/InkingDraw.h>
+
 #include <cmath>
 #include <memory>
 
 namespace inking_detail {
 
-struct VertexCacheSlot {};
-
-void FillDefaultRect(const InkingWidget& /*node*/, float /*pixelX*/,
-                     float /*pixelY*/) {
-    // 渲染层尚未搬运，默认填充在此保留空实现。
+void FillDefaultRect(const InkingWidget& node, float pixelX, float pixelY) {
+    // 仅由 InkingComponent::onRender 调用，节点必为 InkingComponent。
+    const InkingComponent& component = static_cast<const InkingComponent&>(node);
+    const float mag = component.GetMagnification();
+    fillShape(currentRenderer(), InkingShapeSpec::Rect(), component.GetWidth(),
+              component.GetHeight(), mag > 0.0f ? mag : 1.0f, pixelX, pixelY,
+              InkingTransformSpec{}, component.GetColor());
 }
 
 }  // namespace inking_detail
@@ -155,9 +161,21 @@ void InkingComponent::onRenderDecoration(float /*pixelX*/,
                                          float /*pixelY*/) const {}
 
 float InkingComponent::BeginRenderSlots(SDL_Renderer* renderer) const {
-    (void)renderer;
     const float mag = GetMagnification();
-    return mag > 0.0f ? mag : 1.0f;
+    const float scale = mag > 0.0f ? mag : 1.0f;
+    inking_detail::currentRendererSlot() = renderer;
+
+    InkingAffine ancestor = inking_detail::AncestorAffine(*this);
+    ancestor.tx *= scale;
+    ancestor.ty *= scale;
+    inking_detail::currentAncestorAffineSlot() = ancestor;
+
+    inking_detail::SetCurrentNode(_vertexCache.get());
+    return scale;
 }
 
-void InkingComponent::EndRenderSlots() const {}
+void InkingComponent::EndRenderSlots() const {
+    inking_detail::SetCurrentNode(nullptr);
+    inking_detail::currentAncestorAffineSlot() = InkingAffine{};
+    inking_detail::currentRendererSlot() = nullptr;
+}
