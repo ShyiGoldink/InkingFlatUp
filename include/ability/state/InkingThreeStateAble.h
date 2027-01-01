@@ -27,6 +27,8 @@ public:
     virtual std::uint32_t GetDisplayColor() const noexcept = 0;
     // 当前实际显示的变换，过渡进行中返回插值结果
     virtual const InkingTransformSpec& GetDisplayTransform() const noexcept = 0;
+    // 当前实际显示的尺寸，x=宽、y=高，设计坐标；过渡进行中返回插值结果，不启用每态尺寸时返回组件自身宽高
+    virtual InkingVec2 GetDisplaySize() const noexcept = 0;
     // 每渲染帧推进一次过渡，返回显示值是否改变
     virtual bool Advance(float deltaSeconds) noexcept = 0;
 };
