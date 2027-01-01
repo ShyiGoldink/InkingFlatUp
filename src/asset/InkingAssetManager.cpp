@@ -99,11 +99,20 @@ void InkingAssetManager::RegisterAsset(InkingAssetEntry entry) {
         LogWarn("忽略编号为 0 的资源（0 保留为无效）：" + entry.name);
         return;
     }
-    std::lock_guard<std::mutex> guard(_mutex);
-    auto [it, inserted] = _assets.insert_or_assign(entry.assetId, std::move(entry));
-    if (!inserted) {
-        LogWarn("资源编号重复，后注册的覆盖先注册的：" + std::to_string(it->first));
+    std::string existingName;
+    {
+        std::lock_guard<std::mutex> guard(_mutex);
+        const auto found = _assets.find(entry.assetId);
+        if (found == _assets.end()) {
+            _assets.emplace(entry.assetId, std::move(entry));
+            return;
+        }
+        existingName = found->second.name;
     }
+    //解锁后再打日志：LogWarn 不碰本类其他函数，但保持不在持锁期间做额外动作
+    LogWarn("资源编号 " + std::to_string(entry.assetId)
+            + " 已存在，拒绝覆盖：保留先注册的 \"" + existingName
+            + "\"，忽略后注册的 \"" + entry.name + "\"");
 }
 
 std::string InkingAssetManager::GetResourceById(std::uint32_t id) const {
@@ -115,12 +124,64 @@ std::string InkingAssetManager::GetResourceById(std::uint32_t id) const {
     return JoinPath(_rootPath, NormalizeSeparators(it->second.name));
 }
 
+bool InkingAssetManager::GetAssetEntry(std::uint32_t id,
+                                       InkingAssetEntry& out) const {
+    std::lock_guard<std::mutex> guard(_mutex);
+    const auto it = _assets.find(id);
+    if (it == _assets.end()) {
+        return false;
+    }
+    out = it->second;
+    return true;
+}
+
 std::string InkingAssetManager::ResolveAssetPath(std::uint32_t id) const {
     return GetResourceById(id);
 }
 
+std::vector<std::uint8_t> InkingAssetManager::ReadAssetData(std::uint32_t id) {
+    if (id == 0) {
+        return {};
+    }
+    SDL_IOStream* stream = OpenAsset(id);
+    if (stream == nullptr) {
+        return {};
+    }
+    //closeio=true 无论成败都自动关流，这里不再手动 SDL_CloseIO
+    std::size_t size = 0;
+    void* raw = SDL_LoadFile_IO(stream, &size, /*closeio=*/true);
+    if (raw == nullptr || size == 0) {
+        if (raw != nullptr) {
+            SDL_free(raw);
+        }
+        return {};
+    }
+    std::vector<std::uint8_t> bytes(static_cast<const std::uint8_t*>(raw),
+                                    static_cast<const std::uint8_t*>(raw) + size);
+    SDL_free(raw);
+    return bytes;
+}
+
 SDL_IOStream* InkingAssetManager::OpenAsset(std::uint32_t id) {
-    const std::string path = GetResourceById(id);
+    std::string path;
+    bool isSubImage = false;
+    {
+        std::lock_guard<std::mutex> guard(_mutex);
+        const auto it = _assets.find(id);
+        if (it != _assets.end() && !it->second.name.empty()) {
+            if (it->second.atlasAssetId != 0) {
+                isSubImage = true;
+            } else {
+                path = JoinPath(_rootPath,
+                                NormalizeSeparators(it->second.name));
+            }
+        }
+    }
+    if (isSubImage) {
+        LogError("资源编号 " + std::to_string(id)
+                 + " 是图集子图，图集子图请走图片资源接口，不直接读取独立文件流");
+        return nullptr;
+    }
     if (path.empty()) {
         LogError("找不到资源编号 " + std::to_string(id) + "（未注册？）");
         return nullptr;

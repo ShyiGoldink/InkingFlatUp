@@ -3,7 +3,9 @@
     "资源库配置：由 Golden 读取并生成 src/asset/InkingAssetLibrary.cpp，是本项目资源的唯一真相源。",
     "assets[].assetId：不重复的资源编号（正整数；0 保留为无效）。",
     "assets[].name：相对资源根（Asset/）的路径，子文件夹以 / 分隔，如 Icon/inking-logo.png。",
-    "assets[].remarks：资源备注，可为空字符串。"
+    "assets[].remarks：资源备注，可为空字符串。",
+    "assets[].atlasAssetId：0 或不写表示独立资源（图集大图也是独立资源）；非 0 表示图集子图，指向图集页条目的 assetId，并配 atlasX/atlasY/atlasW/atlasH（TexturePacker frame 的 x/y/w/h）；不能指向自己或另一个子图。",
+    "编号 1（Icon/inking-logo.png）与编号 2（Font/LXGWWenKaiLite-Regular.ttf）是 Golden 默认资源，不可改动或移除。"
   ],
   "schema": "cxxcss-asset-library",
   "version": 1,
@@ -12,6 +14,11 @@
       "assetId": 1,
       "name": "Icon/inking-logo.png",
       "remarks": "示例图标（Golden 默认提供）"
+    },
+    {
+      "assetId": 2,
+      "name": "Font/LXGWWenKaiLite-Regular.ttf",
+      "remarks": "项目默认字体（LXGW WenKai Lite）"
     }
   ]
 }
