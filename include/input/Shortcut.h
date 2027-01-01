@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 
+
 //前向声明
 struct InkingKeyEvent;
 
