@@ -509,8 +509,10 @@ void fillShapeTextured(SDL_Renderer* renderer, const InkingShapeSpec& shape, int
             source = SDL_FRect{raw.x, raw.y, raw.width, raw.height};
             sourceRect = &source;
         }
-        SDL_SetTextureColorMod(texture, 255, 255, 255);
-        SDL_SetTextureAlphaMod(texture, 255);
+        SDL_SetTextureColorMod(texture, InkingColorRed(tintColor),
+                               InkingColorGreen(tintColor),
+                               InkingColorBlue(tintColor));
+        SDL_SetTextureAlphaMod(texture, InkingColorAlpha(tintColor));
         NoteImmediateDraw();
         SDL_RenderTexture(renderer, texture, sourceRect, &destination);
         return;
@@ -585,6 +587,58 @@ void fillShapeTextured(SDL_Renderer* renderer, const InkingShapeSpec& shape, int
                        static_cast<int>(indices.size()));
 
     ClearClipRect(renderer);
+}
+
+void drawTextureTransformed(SDL_Renderer* renderer, SDL_Texture* texture,
+                            float offsetX, float offsetY, float drawWidth,
+                            float drawHeight, int width, int height,
+                            float magnification, float pixelX, float pixelY,
+                            const InkingTransformSpec& transform,
+                            const SDL_FRect* source) {
+    if (renderer == nullptr || texture == nullptr) {
+        return;
+    }
+    const float mag = magnification > 0.0f ? magnification : 1.0f;
+    const float deviceW = static_cast<float>(width) * mag;
+    const float deviceH = static_cast<float>(height) * mag;
+    const float centerX = pixelX + deviceW * 0.5f;
+    const float centerY = pixelY + deviceH * 0.5f;
+    const float translateX = transform.translateX * mag;
+    const float translateY = transform.translateY * mag;
+    const float scale = transform.scale;
+
+    const float localLeft = offsetX * mag - deviceW * 0.5f;
+    const float localTop = offsetY * mag - deviceH * 0.5f;
+
+    SDL_FRect destination;
+    destination.w = drawWidth * scale;
+    destination.h = drawHeight * scale;
+    destination.x = centerX + localLeft * scale + translateX;
+    destination.y = centerY + localTop * scale + translateY;
+
+    // 祖先子树变换：相似仿射作用在已摆好的矩形上，尺寸乘缩放、角度加旋转、中心过仿射
+    float angle = transform.rotate;
+    float pivotX = -localLeft * scale;
+    float pivotY = -localTop * scale;
+    const InkingAffine ancestor = currentAncestorAffine();
+    if (!ancestor.IsIdentity()) {
+        const float factor =
+            std::sqrt(ancestor.a * ancestor.a + ancestor.b * ancestor.b);
+        const InkingVec2 moved = InkingApplyAffine(
+            ancestor, destination.x + destination.w * 0.5f,
+            destination.y + destination.h * 0.5f);
+        destination.w *= factor;
+        destination.h *= factor;
+        destination.x = moved.x - destination.w * 0.5f;
+        destination.y = moved.y - destination.h * 0.5f;
+        angle += std::atan2(ancestor.b, ancestor.a) / kTransformDegToRad;
+        pivotX *= factor;
+        pivotY *= factor;
+    }
+
+    const SDL_FPoint pivot{pivotX, pivotY};
+    SDL_RenderTextureRotated(renderer, texture, source, &destination, angle,
+                             &pivot, SDL_FLIP_NONE);
 }
 
 }  // namespace inking_detail

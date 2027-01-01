@@ -4,6 +4,7 @@
 #include <field/InkingField.h>
 #include <layout/InkingLayout.h>
 #include <render/InkingBatch.h>
+#include <render/InkingTextureCache.h>
 #include <InkingConfig.h>
 #include <thread/TaskQueue.h>
 #include <dataStruct/TaskStruct.h>
@@ -592,6 +593,8 @@ void InkingScene::Render(SDL_Renderer* renderer) {
     }
     sortDrawList();
     inking_detail::BeginFrame(renderer);
+    // 必须在 BeginFrame 之后：超预算时内部会调 FlushGeometry()，批帧得先开着
+    inking_detail::BeginTextureFrame(renderer);
 
     bool clipActive = false;
     InkingShapeBounds activeClip{};

@@ -48,4 +48,14 @@ void fillShapeTextured(SDL_Renderer* renderer, const InkingShapeSpec& shape, int
                        std::uint32_t tintColor,
                        bool edgeFeather = true);
 
+// 把一张纹理画到组件本地 (offsetX, offsetY) 处，画出来是 drawWidth × drawHeight
+// 变换绕组件中心，与形状同一套语义，祖先仿射一起应用
+// source 为空画整张纹理；非空只取该矩形（字形图集那一格）
+void drawTextureTransformed(SDL_Renderer* renderer, SDL_Texture* texture,
+                            float offsetX, float offsetY, float drawWidth,
+                            float drawHeight, int width, int height,
+                            float magnification, float pixelX, float pixelY,
+                            const InkingTransformSpec& transform,
+                            const SDL_FRect* source = nullptr);
+
 }  // namespace inking_detail

@@ -3,6 +3,7 @@
 #include <timeline/Timeline.h>
 #include <scene/InkingScene.h>
 #include <scene/InkingSceneLibrary.h>
+#include <render/InkingTextTexture.h>
 #include <timeline/Timeline.h>
 #include <input/ShortcutRegistry.h>
 
@@ -1450,7 +1451,8 @@ void InkingWindow::Close() {
     WindowState& s = state();
         // 回补点(音频): 搬入音频模块后在渲染器销毁前调 InkingAudioShutdown()
     if (s.renderer != nullptr) {
-            // 回补点(文字渲染): 搬入 InkingText 后在销毁渲染器前调 inking_detail::ReleaseTextCache()
+        // 缓存契约：全局文字/图集缓存同一时刻只属于一台渲染器，销毁渲染器前必须先 ReleaseText()
+        inking_detail::ReleaseText();
         SDL_DestroyRenderer(s.renderer);
         s.renderer = nullptr;
     }
@@ -1525,6 +1527,10 @@ bool InkingWindow::RenderToPicture(const std::string& path, int width, int heigh
         return false;
     }
 
+    // 缓存契约：切到临时软渲染器前先释放主窗口缓存（此时主窗口渲染器仍活着，
+    // 能正常 SDL_DestroyTexture；否则切渲染器时只能清表不销毁，主窗口纹理泄漏）
+    inking_detail::ReleaseText();
+
     SDL_SetRenderLogicalPresentation(renderer, InkingConfig::GetDesignWidth(),
                                      InkingConfig::GetDesignHeight(),
                                      SDL_LOGICAL_PRESENTATION_LETTERBOX);
@@ -1552,6 +1558,9 @@ bool InkingWindow::RenderToPicture(const std::string& path, int width, int heigh
 
     const bool saved = rendered && writeRendererImage(renderer, path);
 
+    // 缓存契约：销毁渲染器前先释放本轮的图集/纹理，避免把死句柄留在表里
+    // 代价：截图后下一帧主窗口文字纹理会重烘一次，属预期行为
+    inking_detail::ReleaseText();
     SDL_DestroyRenderer(renderer);
     SDL_DestroySurface(target);
     return saved;
