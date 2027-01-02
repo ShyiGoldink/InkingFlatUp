@@ -69,7 +69,19 @@ InkingPcmStreamId InkingAudioOpenPcmStream(int sampleRate, int channels) {
         MIX_SetTrackGain(
             slot.track,
             audio.channelVolume[static_cast<int>(InkingAudioChannel::Voice)]);
-        if (MIX_PlayTrack(slot.track, 0)) {
+        // PCM 流是按需供给的：队列被抽干时（启动未追上、主线程切全屏/最大化卡顿超过缓冲）
+        // 轨道不能按默认语义（halt_when_exhausted=true）永久停播，否则之后位置冻结、
+        // 新推入的数据再也不会被消费。关掉它：空了只是暂时不出声，数据到了自动续播。
+        SDL_PropertiesID playProps = SDL_CreateProperties();
+        if (playProps != 0) {
+            SDL_SetBooleanProperty(playProps,
+                                   MIX_PROP_PLAY_HALT_WHEN_EXHAUSTED_BOOLEAN, false);
+        }
+        const bool playOk = MIX_PlayTrack(slot.track, playProps);
+        if (playProps != 0) {
+            SDL_DestroyProperties(playProps);
+        }
+        if (playOk) {
             MIX_PauseTrack(slot.track);
         } else {
             AudioLogWarn(std::string("PCM 流轨道起播失败：") + SDL_GetError());
