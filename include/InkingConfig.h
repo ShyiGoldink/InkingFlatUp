@@ -88,6 +88,8 @@ public:
     static constexpr bool AlwaysOnTop() noexcept { return _alwaysOnTop; }
     static constexpr int GetDesignWidth()noexcept{ return _designWidth;}
     static constexpr int GetDesignHeight() noexcept{return _designHeight;}
+    //默认场景名（Show/Open 未显式指定场景时渲染它）
+    static constexpr const char* StartupScene() noexcept { return _startupScene; }
     //自定义缩放档位表（升序、去重；未填写时返回占位数组，数量为 0）
     static constexpr const float* ZoomLevels() noexcept { return _zoomLevels; }
     //自定义缩放档位数量（0 表示未填写）
@@ -142,6 +144,8 @@ private:
     static constexpr int _designWidth = 1080;
     //设计高度
     static constexpr int _designHeight = 720;
+    //默认场景名
+    static constexpr const char* _startupScene = "MainScene";
     //自定义缩放档位（范围 [0.25, 4.0]，生成前去重升序；未填写时为占位 0.0f、数量 0）
     static constexpr float _zoomLevels[1] = {0.0f};
     static constexpr unsigned int _zoomLevelCount = 0;

@@ -33,6 +33,7 @@
     { id: 'none', enumerator: 'None' }
   ];
   var DEFAULT_ASSET_PATH = 'Asset';
+  var DEFAULT_STARTUP_SCENE = 'MainScene';
   // 项目资源位置默认指向 CXXCSS 下的 Asset 文件夹（相对项目解析；也允许用户显式填本机绝对路径）
   var DEFAULT_PROJECT_ASSET_PATH = 'Asset';
 
@@ -70,6 +71,7 @@
     alwaysOnTop: false,
     designWidth: 1080,
     designHeight: 720,
+    startupScene: DEFAULT_STARTUP_SCENE,
     zoomLevels: [],
     projectAssetPath: DEFAULT_PROJECT_ASSET_PATH,
     assetPath: DEFAULT_ASSET_PATH,
@@ -314,6 +316,16 @@
       }
     });
 
+    if (spec.startupScene !== undefined) {
+      if (typeof spec.startupScene !== 'string') {
+        errors.push({ path: 'startupScene', message: 'startupScene 必须是字符串（默认场景名）' });
+      } else if (spec.startupScene.trim() === '') {
+        errors.push({ path: 'startupScene', message: 'startupScene 不能为空' });
+      } else if (hasControlChars(spec.startupScene)) {
+        errors.push({ path: 'startupScene', message: 'startupScene 不能包含控制字符或换行' });
+      }
+    }
+
     if (spec.projectAssetPath !== undefined) {
       if (typeof spec.projectAssetPath !== 'string') {
         errors.push({ path: 'projectAssetPath', message: 'projectAssetPath 必须是字符串（默认 Asset，基于 CXXCSS；或本机绝对路径）' });
@@ -381,6 +393,9 @@
       : '{' + zoomLevels.map(formatFloatLiteral).join(', ') + '}';
     var zoomArraySize = Math.max(1, zoomLevels.length);
 
+    var startupScene = typeof spec.startupScene === 'string' && spec.startupScene.trim() !== ''
+      ? spec.startupScene
+      : DEFAULT_STARTUP_SCENE;
     var projectAssetPath = typeof spec.projectAssetPath === 'string' && spec.projectAssetPath.trim() !== ''
       ? spec.projectAssetPath
       : DEFAULT_PROJECT_ASSET_PATH;
@@ -468,6 +483,7 @@
       '    static constexpr bool AlwaysOnTop() noexcept { return _alwaysOnTop; }',
       '    static constexpr int GetDesignWidth() noexcept { return _designWidth; }',
       '    static constexpr int GetDesignHeight() noexcept { return _designHeight; }',
+      '    static constexpr const char* StartupScene() noexcept { return _startupScene; }',
       '    static constexpr const float* ZoomLevels() noexcept { return _zoomLevels; }',
       '    static constexpr unsigned int ZoomLevelCount() noexcept { return _zoomLevelCount; }',
       '    static constexpr const char* ProjectAssetPath() noexcept { return _projectAssetPath; }',
@@ -492,6 +508,7 @@
       '    static constexpr bool _alwaysOnTop = ' + (spec.alwaysOnTop ? 'true' : 'false') + ';',
       '    static constexpr int _designWidth = ' + spec.designWidth + ';',
       '    static constexpr int _designHeight = ' + spec.designHeight + ';',
+      '    static constexpr const char* _startupScene = "' + escapeCppString(startupScene) + '";',
       '    static constexpr float _zoomLevels[' + zoomArraySize + '] = ' + zoomArrayLiteral + ';',
       '    static constexpr unsigned int _zoomLevelCount = ' + zoomLevels.length + ';',
       '    static constexpr const char* _projectAssetPath = "' + escapeCppString(projectAssetPath) + '";',
@@ -516,6 +533,7 @@
     NATIVE_TAGS: NATIVE_TAGS,
     ENCRYPTION_METHODS: ENCRYPTION_METHODS,
     DEFAULT_PROJECT_ASSET_PATH: DEFAULT_PROJECT_ASSET_PATH,
+    DEFAULT_STARTUP_SCENE: DEFAULT_STARTUP_SCENE,
     DEFAULT_SPEC: DEFAULT_SPEC,
     createDefaultSpec: createDefaultSpec,
     normalizeColor: normalizeColor,

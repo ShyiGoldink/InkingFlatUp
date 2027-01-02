@@ -242,8 +242,13 @@ async function waitFor(fn, msg, timeout = 2000) {
   assert(widthInput, 'design width input');
   fireInput(window, widthInput, '1280');
   await waitFor(() => document.querySelector('#codePreview').textContent.includes('_designWidth = 1280;'), 'preview reflects width');
+  const sceneInput = document.querySelector('[data-role="startup-scene"]');
+  assert(sceneInput, 'startup scene input');
+  fireInput(window, sceneInput, 'BootScene');
+  await waitFor(() => document.querySelector('#codePreview').textContent.includes('_startupScene = "BootScene";'), 'preview reflects startup scene');
   document.getElementById('saveConfigBtn').click();
   await waitFor(() => JSON.parse(root.readFile('InkingConfig.json')).design.width === 1280, 'InkingConfig.json saved');
+  await waitFor(() => JSON.parse(root.readFile('InkingConfig.json')).startupScene === 'BootScene', 'startup scene saved');
   const cfgAfter = JSON.parse(root.readFile('config.json'));
   assert(cfgAfter.generate.directory === '../include', 'config.json untouched');
   const configTextAfter = root.readFile('config.json');

@@ -516,6 +516,15 @@
       }
     }
 
+    function handleStartupSceneInput(el) {
+      if (app.state.startupScene === el.value) {
+        return;
+      }
+      app.state.startupScene = el.value;
+      saveState();
+      app.refreshDerived();
+    }
+
     function handleAssetTextInput(el) {
       var field = el.dataset.role === 'project-asset-path' ? 'projectAssetPath' : 'assetPath';
       if (app.state[field] === el.value) {
@@ -565,6 +574,8 @@
         handleDesignSizeInput(el);
       } else if (role === 'zoom-level') {
         handleZoomLevelInput(el);
+      } else if (role === 'startup-scene') {
+        handleStartupSceneInput(el);
       } else if (role === 'project-asset-path' || role === 'asset-path') {
         handleAssetTextInput(el);
       } else if (role === 'generate-directory') {
@@ -637,6 +648,19 @@
         if (trimmedSourceDir !== el.value) {
           el.value = trimmedSourceDir;
           updateGenerateSourceDirectory(trimmedSourceDir);
+        }
+        return;
+      }
+
+      if (role === 'startup-scene') {
+        var trimmedScene = el.value.trim();
+        if (trimmedScene !== el.value) {
+          el.value = trimmedScene;
+        }
+        if (state.startupScene !== trimmedScene) {
+          state.startupScene = trimmedScene;
+          saveState();
+          app.refreshDerived();
         }
         return;
       }

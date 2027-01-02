@@ -60,7 +60,7 @@ public:
     //窗口启用与渲染
     //以WindowConfig为基础，加载窗口设置
     void Init();
-    //基于场景名渲染场景，同一时间只能渲染一个场景
+    //基于场景名渲染场景，同一时间只能渲染一个场景；场景名为空时渲染 InkingConfig::StartupScene()
     int Show(const std::string& sceneName = "");
     //窗口是否建立
     bool HasWindow() const noexcept;
@@ -102,7 +102,7 @@ public:
     std::uint32_t GetBackdropColor() const noexcept;
 
     //测试与自检
-    //打开场景，但不进入渲染阶段
+    //打开场景，但不进入渲染阶段；场景名为空时使用 InkingConfig::StartupScene()
     bool Open(const std::string& sceneName = "");
     //只跑一帧就返回
     bool PumpOnce();

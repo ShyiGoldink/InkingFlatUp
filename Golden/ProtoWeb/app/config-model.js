@@ -69,6 +69,7 @@
       generateSourceDirectory: Project.DEFAULT_SOURCE_DIRECTORY,
       projectAssetPath: Gen.DEFAULT_SPEC.projectAssetPath,
       assetPath: Gen.DEFAULT_SPEC.assetPath,
+      startupScene: Gen.DEFAULT_SPEC.startupScene,
       assetEncryption: Gen.DEFAULT_SPEC.assetEncryption,
       colorKeys: colorKeys,
       tags: [],
@@ -120,6 +121,7 @@
       generateSourceDirectory: view.sourceDirectory || Project.DEFAULT_SOURCE_DIRECTORY,
       projectAssetPath: view.projectAssetPath,
       assetPath: view.assetPath,
+      startupScene: view.startupScene,
       assetEncryption: view.assetEncryption,
       colorKeys: colorKeys,
       tags: (Array.isArray(view.tags) ? view.tags : []).map(function (name) {
@@ -170,6 +172,7 @@
         width: state.options.designWidth,
         height: state.options.designHeight
       },
+      startupScene: state.startupScene,
       window: {
         borderless: !!state.options.borderless,
         transparent: !!state.options.transparent,
@@ -273,6 +276,7 @@
       alwaysOnTop: !!state.options.alwaysOnTop,
       designWidth: state.options.designWidth,
       designHeight: state.options.designHeight,
+      startupScene: state.startupScene,
       zoomLevels: state.zoomLevels.map(function (level) { return level.value; }),
       projectAssetPath: state.projectAssetPath,
       assetPath: state.assetPath,
@@ -315,7 +319,8 @@
       return keyId ? 'color:' + themeForColor.id + ':' + keyId : null;
     }
     if (path === 'backdrop' || path === 'designWidth' || path === 'designHeight' ||
-        path === 'projectAssetPath' || path === 'assetPath' || path === 'assetEncryption') {
+        path === 'startupScene' || path === 'projectAssetPath' || path === 'assetPath' ||
+        path === 'assetEncryption') {
       return path;
     }
     if (path === 'generateDirectory') {
@@ -336,6 +341,9 @@
     }
     if (path === 'generate.directory') {
       return '生成目录';
+    }
+    if (path === 'startupScene') {
+      return '默认场景';
     }
     if (path === 'projectAssetPath') {
       return 'ProjectAssetPath';

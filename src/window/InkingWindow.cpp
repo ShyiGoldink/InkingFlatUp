@@ -1227,6 +1227,14 @@ bool InkingWindow::HasPendingCapture() const noexcept {
     return !pendingCapturePath().empty();
 }
 
+std::string resolveSceneName(const std::string& sceneName) {
+    if (!sceneName.empty()) {
+        return sceneName;
+    }
+    const char* startup = InkingConfig::StartupScene();
+    return startup != nullptr ? std::string(startup) : std::string();
+}
+
 bool showSceneByName(const std::string& sceneName, bool withPreload) {
     if (sceneName.empty()) {
         InkingSceneLibrary::SetActiveScene(nullptr);
@@ -1249,16 +1257,17 @@ bool showSceneByName(const std::string& sceneName, bool withPreload) {
 
 int InkingWindow::Show(const std::string& sceneName) {
     WindowState& s = state();
+    const std::string target = resolveSceneName(sceneName);
 
     if (s.open) {
 
-        s.sceneName = sceneName;
-        showSceneByName(sceneName, true);
-        LogInfo("窗口已经打开，切换场景：" + sceneName);
+        s.sceneName = target;
+        showSceneByName(target, true);
+        LogInfo("窗口已经打开，切换场景：" + target);
         return _exitCode;
     }
 
-    if (!Open(sceneName)) {
+    if (!Open(target)) {
         return _exitCode;
     }
 
@@ -1310,11 +1319,12 @@ void InkingWindow::Init() {
 
 bool InkingWindow::Open(const std::string& sceneName) {
     WindowState& s = state();
+    const std::string target = resolveSceneName(sceneName);
 
     if (s.open) {
 
-        s.sceneName = sceneName;
-        showSceneByName(sceneName, true);
+        s.sceneName = target;
+        showSceneByName(target, true);
         return true;
     }
 
@@ -1418,16 +1428,16 @@ bool InkingWindow::Open(const std::string& sceneName) {
     (void)InkingAudioInit();
 
     s.open = true;
-    s.sceneName = sceneName;
+    s.sceneName = target;
 
-    showSceneByName(sceneName, true);
+    showSceneByName(target, true);
 
     LogInfo("窗口已打开 " + std::to_string(_windowWidth) + "x"
                      + std::to_string(_windowHeight)
                      + "，设计尺寸 " + std::to_string(InkingConfig::GetDesignWidth()) + "x"
                      + std::to_string(InkingConfig::GetDesignHeight())
                      + "，展示倍率 " + std::to_string(GetMagnification())
-                     + "，场景：" + sceneName);
+                     + "，场景：" + target);
 
     s.pumpReady = false;
     s.frameTasks.clear();

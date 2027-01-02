@@ -61,6 +61,7 @@ public:
     static constexpr bool AlwaysOnTop() noexcept;
     static constexpr int GetDesignWidth() noexcept;
     static constexpr int GetDesignHeight() noexcept;
+    static constexpr const char* StartupScene() noexcept;
     static constexpr const float* ZoomLevels() noexcept;
     static constexpr unsigned int ZoomLevelCount() noexcept;
     static constexpr const char* ProjectAssetPath() noexcept;
@@ -82,6 +83,7 @@ private:
     static constexpr bool _alwaysOnTop = false;
     static constexpr int _designWidth = 1080;
     static constexpr int _designHeight = 720;
+    static constexpr const char* _startupScene = "MainScene";
     static constexpr float _zoomLevels[1] = {0.0f};
     static constexpr unsigned int _zoomLevelCount = 0;
     static constexpr const char* _projectAssetPath = "Asset";
@@ -99,7 +101,7 @@ private:
 - 私有成员下划线前缀与公开 getter 一一对应：
   `_kThemes` / `_currentTheme` / `_borderless` / `_transparent` / `_roundedCorners` /
   `_backdrop` / `_isFullScreen` / `_alwaysOnTop` / `_designWidth` / `_designHeight` /
-  `_zoomLevels` / `_zoomLevelCount` / `_projectAssetPath` / `_assetPath` / `_assetEncryption`。
+  `_startupScene` / `_zoomLevels` / `_zoomLevelCount` / `_projectAssetPath` / `_assetPath` / `_assetEncryption`。
 - 颜色字面量格式固定 `0xAARRGGBBu`（8 位大写十六进制 + `u`）。
 - 设计尺寸是十进制 `int` 字面量，不加后缀。
 - 布尔配置写成小写 `true` / `false`。
@@ -108,6 +110,7 @@ private:
   `static constexpr float _zoomLevels[1] = {0.0f};` 与 `static constexpr unsigned int _zoomLevelCount = 0;`（`count = 0` 表示未填写，数组仅为标准要求的非零占位）。
 - 填写了档位时，先按数值去重再升序排序，生成 `_zoomLevels[N]`（`N = 去重后数量`）与 `_zoomLevelCount = N`。
 - 资源路径以 C++ 普通字符串字面量生成：反斜杠与双引号会转义（如输入 `D:\Assets`，生成 `_projectAssetPath = "D:\\Assets";`），不能含控制字符/换行。
+- `startupScene` 同样以 C++ 普通字符串字面量生成（反斜杠与双引号转义），语义是默认场景名：`InkingWindow::Show` / `Open` 未显式传场景时渲染该场景；默认 `"MainScene"`，空串或仅空白按校验错误拒绝。
 - `projectAssetPath` 默认为 `"Asset"`，语义是 CXXCSS 下的 `Asset` 文件夹（相对项目解析）；也允许显式写相对项目的路径或本机绝对路径，生成时原样输出；空串按默认 `Asset` 生成。该值仅供 Golden 后续使用，运行时项目不读取。
 - `assetEncryption` 映射到 `EncryptionMethod` 枚举（当前仅 `none` → `EncryptionMethod::None`）；`EncryptionMethod` 固定 `None = 0`、`Count` 为哨兵。
 - `Tag` 枚举紧跟在 `#pragma once` 之后、`static_assert` 之前；原生五项
@@ -131,6 +134,7 @@ private:
 | `AlwaysOnTop()` | 返回 `_alwaysOnTop` |
 | `GetDesignWidth()` | 返回 `_designWidth` |
 | `GetDesignHeight()` | 返回 `_designHeight` |
+| `StartupScene()` | 返回 `_startupScene`（默认场景名，`Show` / `Open` 未显式传场景时使用；默认 `"MainScene"`） |
 | `ZoomLevels()` | 返回 `_zoomLevels` 首地址；`ZoomLevelCount() == 0` 时内容无意义（占位 `0.0f`） |
 | `ZoomLevelCount()` | 返回 `_zoomLevelCount`（去重排序后的档位数量） |
 | `ProjectAssetPath()` | 返回 `_projectAssetPath`（项目资源位置，默认 `"Asset"` 即 CXXCSS 下的 Asset 文件夹；相对路径相对项目解析，也可为本机绝对路径；仅供 Golden 等工具使用，运行时项目不读） |
@@ -140,8 +144,8 @@ private:
 说明：
 
 - `Borderless` / `Transparent` / `RoundedCorners` / `Backdrop` / `IsFullScreen` /
-  `AlwaysOnTop` / `GetDesignWidth` / `GetDesignHeight` / `ZoomLevels` / `ZoomLevelCount` /
-  `ProjectAssetPath` / `AssetPath` / `AssetEncryption`
+  `AlwaysOnTop` / `GetDesignWidth` / `GetDesignHeight` / `StartupScene` / `ZoomLevels` /
+  `ZoomLevelCount` / `ProjectAssetPath` / `AssetPath` / `AssetEncryption`
   为 `constexpr` + `noexcept`，可直接用于 `static_assert`；
   `Color` / `CurrentTheme` / `CurrentThemeKey` / `Background` 可运行期调用且为 `noexcept`；
   `SwitchTheme` 是运行期唯一写入口（`noexcept`，非 `constexpr`）。
@@ -178,6 +182,7 @@ private:
 | `ThemeKey` | `ModernBrightPurple`（`_currentTheme = 0`） |
 | 默认主题颜色 | `Background FFFCFAF8` / `SurfaceWhite FFFFFFFF` / `SurfaceLow FFF3F1EF` / `SurfaceHigh FFF8F6F4` / `SurfaceLowest FFEBE9E6` / `Border FFD1CDC8` / `Accent FF9380C2` / `AccentHover FFA28FD0` / `TextPrimary FF1C1C1C` / `TextSecondary FF585858` / `TextDisabled FF888888` / `TextOnAccent FFFFFFFF` |
 | 设计尺寸 | `1080 × 720` |
+| 默认场景 | `startupScene="MainScene"`（`_startupScene = "MainScene"`） |
 | 窗口 | `borderless=false`、`transparent=false`、`roundedCorners=false`、`backdrop=0xFF000000u`、`isFullScreen=false`、`alwaysOnTop=false` |
 | 缩放档位 | 无（`zoomLevels: []`）→ `_zoomLevels[1] = {0.0f}`、`_zoomLevelCount = 0` |
 | 资源路径 | `projectAssetPath="Asset"`（`_projectAssetPath = "Asset"`，即 CXXCSS 下的 Asset 文件夹）、`assetPath="Asset"`（`_assetPath = "Asset"`） |
@@ -205,6 +210,7 @@ private:
 - `borderless` / `transparent` / `roundedCorners` / `isFullScreen` / `alwaysOnTop` 必须是布尔；
 - `backdrop` 必须是合法颜色；
 - `designWidth` / `designHeight` 必须是 `1–16384` 的整数；
+- `startupScene` 必须是非空字符串，不能含控制字符/换行（缺省按默认 `MainScene` 生成）；
 - `zoomLevels` 必须是数组，每项必须是 `0.25–4.0` 之间的数字（顺序任意、允许重复，生成时去重升序）；
 - `projectAssetPath` 必须是字符串，空串按默认 `Asset` 生成；非空时必须是相对项目的路径（如 `Asset`、`Res/Assets`）或本机绝对路径（POSIX `/…`、Windows `D:\…` 或 UNC `\\server\share`），不能含控制字符/换行；默认值 `Asset` 即 CXXCSS 下的 Asset 文件夹；
 - `assetPath` 必须是非空相对路径（不能以 `/`、`\` 或盘符开头），不能含控制字符/换行；
@@ -245,6 +251,7 @@ private:
      roundedCorners: tv.window.roundedCorners, backdrop: tv.window.backdrop,
      isFullScreen: tv.window.fullscreen, alwaysOnTop: tv.window.alwaysOnTop,
      designWidth: tv.design.width, designHeight: tv.design.height,
+     startupScene: tv.startupScene,
      zoomLevels: tv.zoomLevels,
      projectAssetPath: tv.projectAssetPath, assetPath: tv.assetPath,
      assetEncryption: tv.assetEncryption

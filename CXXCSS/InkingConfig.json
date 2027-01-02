@@ -1,7 +1,7 @@
 {
   "$comment": [
     "InkingConfig 配置：由 Golden 读取后生成同级的 InkingConfig.h。",
-    "与 Golden 项目配置 config.json 分离：这里只管颜色键、主题、初始主题、设计尺寸、窗口选项。",
+    "与 Golden 项目配置 config.json 分离：这里只管颜色键、主题、初始主题、设计尺寸、默认场景、窗口选项。",
     "颜色值为 8 位十六进制 AARRGGBB；colorKeys 按 ColorKey 枚举顺序列出，Background 固定第一位，Count 哨兵不写。",
     "tags 只列追加在原生 Tag（Window / Scene / Component / Field / Void）之后的项；原生五项固定不可改。",
     "themes[].colors 必须与 colorKeys 一一对应；currentTheme 必须是 themes 中某一项的 name。"
@@ -47,6 +47,7 @@
     "width": 1080,
     "height": 720
   },
+  "startupScene": "MainScene",
   "window": {
     "borderless": false,
     "transparent": false,

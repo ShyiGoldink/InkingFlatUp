@@ -63,7 +63,7 @@ CXXCSS/
 校验规则：
 
 - 未知顶层字段报错。
-- 如果误把 `colorKeys` / `tags` / `themes` / `currentTheme` / `design` / `window` / `zoomLevels` /
+- 如果误把 `colorKeys` / `tags` / `themes` / `currentTheme` / `design` / `startupScene` / `window` / `zoomLevels` /
   `projectAssetPath` / `assetPath` / `assetEncryption` 写进 `config.json`，
   报错会明确提示「InkingConfig 的数据不放在 config.json；请放到 InkingConfig.json」。
 - `generate` 里只认 `directory` 与 `sourceDirectory`，其他键报错。
@@ -119,6 +119,7 @@ CXXCSS/
   ],
   "currentTheme": "ModernBrightPurple",
   "design": { "width": 1080, "height": 720 },
+  "startupScene": "MainScene",
   "window": {
     "borderless": false,
     "transparent": false,
@@ -149,6 +150,7 @@ CXXCSS/
 | `themes[].colors.*` | 是 | 颜色字符串，8 位十六进制 `AARRGGBB`；也接受 6 位 `RRGGBB`（读取时自动补 `FF` 前缀并转大写） |
 | `currentTheme` | 否 | 主题 `name`；缺省取 `themes[0].name`；写了必须存在于 `themes` |
 | `design` | 否 | 缺省 `{ "width": 1080, "height": 720 }`；写了必须含 `width` / `height`，均为 `1–16384` 整数 |
+| `startupScene` | 否 | 字符串，缺省 `"MainScene"`；默认场景名，`InkingWindow::Show` / `Open` 未显式传场景时渲染它；不能为空串或仅空白，不能含控制字符/换行 |
 | `window` | 否 | 缺省取默认值；只允许以下六个键 |
 | `window.borderless` | 否 | 布尔，默认 `false` |
 | `window.transparent` | 否 | 布尔，默认 `false` |
@@ -170,7 +172,7 @@ CXXCSS/
    - `colorKeys` 首项必须 `Background`、不能有空名称；
    - `tags` 必须是字符串数组、不能有空名称；
    - `themes[].colors` 与 `colorKeys` 的键集合完全一致；
-   - 颜色格式（6/8 位十六进制）、`currentTheme` 存在性、`design` 整数范围、`window` 布尔/颜色；
+   - 颜色格式（6/8 位十六进制）、`currentTheme` 存在性、`design` 整数范围、`startupScene` 非空字符串且无控制字符、`window` 布尔/颜色；
    - `zoomLevels` 必须是数字数组且每项在 `0.25–4.0` 之间；
    - `projectAssetPath` 必须为空（等价默认 `Asset`）、相对项目的路径或本机绝对路径，`assetPath` 必须为非空相对路径，二者不能含控制字符/换行；
    - `assetEncryption` 目前只能是 `"none"`。

@@ -22,6 +22,7 @@
   var ATLAS_COORD_KEYS = ['atlasX', 'atlasY', 'atlasW', 'atlasH'];
   var ASSET_ENTRY_KEYS = ['assetId', 'name', 'remarks', 'atlasAssetId', 'atlasX', 'atlasY', 'atlasW', 'atlasH'];
   var DEFAULT_PROJECT_ASSET_PATH = 'Asset';
+  var DEFAULT_STARTUP_SCENE = 'MainScene';
   var DEFAULT_ASSET_FOLDER = 'Asset';
   var DEFAULT_COMPONENT_FOLDERS = ['Button', 'Panel', 'Label', 'Image', 'Text', 'Theme', 'Atlas'];
   // Golden 默认提供的两个资源：锁定在资源库中，不可改动编号/名称/备注，也不可移除
@@ -42,7 +43,8 @@
   ];
   var DEFAULT_INKING_COMMENTS = [
     'InkingConfig 配置：由 Golden 读取后生成同级的 InkingConfig.h。',
-    '与 Golden 项目配置 config.json 分离：这里只管颜色键、主题、初始主题、设计尺寸、窗口选项。',
+    '与 Golden 项目配置 config.json 分离：这里只管颜色键、主题、初始主题、设计尺寸、默认场景、窗口选项。',
+    'startupScene 是默认场景名（InkingWindow::Show/Open 未显式传场景时渲染它），默认 MainScene。',
     '颜色值为 8 位十六进制 AARRGGBB；colorKeys 按 ColorKey 枚举顺序列出，Background 固定第一位，Count 哨兵不写。',
     'tags 只列追加在原生 Tag（Window / Scene / Component / Field / Void）之后的项；原生五项固定不可改。',
     'themes[].colors 必须与 colorKeys 一一对应；currentTheme 必须是 themes 中某一项的 name。'
@@ -286,7 +288,7 @@
       if (allowed.indexOf(key) !== -1) {
         return;
       }
-      if (['colorKeys', 'tags', 'themes', 'currentTheme', 'design', 'window', 'zoomLevels',
+      if (['colorKeys', 'tags', 'themes', 'currentTheme', 'design', 'startupScene', 'window', 'zoomLevels',
         'projectAssetPath', 'assetPath', 'assetEncryption'].indexOf(key) !== -1) {
         errors.push({
           path: key,
@@ -340,7 +342,7 @@
 
     unknownKeysError(doc, [
       '$comment', 'schema', 'version', 'colorKeys', 'tags',
-      'themes', 'currentTheme', 'design', 'window', 'zoomLevels',
+      'themes', 'currentTheme', 'design', 'startupScene', 'window', 'zoomLevels',
       'projectAssetPath', 'assetPath', 'assetEncryption'
     ], '', errors);
 
@@ -451,6 +453,16 @@
         if (!isDesignNumber(doc.design.height)) {
           errors.push({ path: 'design.height', message: '设计高度必须是 1–16384 的整数' });
         }
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(doc, 'startupScene')) {
+      if (typeof doc.startupScene !== 'string') {
+        errors.push({ path: 'startupScene', message: 'startupScene 必须是字符串（默认场景名）' });
+      } else if (doc.startupScene.trim() === '') {
+        errors.push({ path: 'startupScene', message: 'startupScene 不能为空' });
+      } else if (hasControlChars(doc.startupScene)) {
+        errors.push({ path: 'startupScene', message: 'startupScene 不能包含控制字符或换行' });
       }
     }
 
@@ -728,6 +740,9 @@
       themes: themes,
       currentTheme: currentTheme,
       design: design,
+      startupScene: typeof doc.startupScene === 'string' && doc.startupScene.trim() !== ''
+        ? doc.startupScene
+        : DEFAULT_STARTUP_SCENE,
       window: {
         borderless: typeof srcWindow.borderless === 'boolean' ? srcWindow.borderless : false,
         transparent: typeof srcWindow.transparent === 'boolean' ? srcWindow.transparent : false,
@@ -783,6 +798,9 @@
       width: view.design.width,
       height: view.design.height
     };
+    doc.startupScene = typeof view.startupScene === 'string' && view.startupScene.trim() !== ''
+      ? view.startupScene
+      : DEFAULT_STARTUP_SCENE;
     doc.window = {
       borderless: !!view.window.borderless,
       transparent: !!view.window.transparent,
@@ -880,6 +898,9 @@
         width: genSpec.designWidth || 1080,
         height: genSpec.designHeight || 720
       },
+      startupScene: typeof genSpec.startupScene === 'string' && genSpec.startupScene.trim() !== ''
+        ? genSpec.startupScene
+        : DEFAULT_STARTUP_SCENE,
       window: {
         borderless: !!genSpec.borderless,
         transparent: !!genSpec.transparent,
@@ -916,6 +937,7 @@
     ATLAS_INT_MAX: ATLAS_INT_MAX,
     ASSET_ENTRY_KEYS: ASSET_ENTRY_KEYS,
     DEFAULT_PROJECT_ASSET_PATH: DEFAULT_PROJECT_ASSET_PATH,
+    DEFAULT_STARTUP_SCENE: DEFAULT_STARTUP_SCENE,
     DEFAULT_ASSET_FOLDER: DEFAULT_ASSET_FOLDER,
     DEFAULT_COMPONENT_FOLDERS: DEFAULT_COMPONENT_FOLDERS,
     DEFAULT_ICON_ASSET_ID: DEFAULT_ICON_ASSET_ID,

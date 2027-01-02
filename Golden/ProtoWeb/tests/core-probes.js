@@ -40,6 +40,7 @@ const spec = {
   alwaysOnTop: tv.window.alwaysOnTop,
   designWidth: tv.design.width,
   designHeight: tv.design.height,
+  startupScene: tv.startupScene,
   zoomLevels: tv.zoomLevels,
   projectAssetPath: tv.projectAssetPath,
   assetPath: tv.assetPath,
@@ -49,6 +50,10 @@ const g = G.build(spec);
 assert.ok(g.ok, 'config generator failed: ' + JSON.stringify(g.errors));
 assert.ok(g.code.includes('class InkingConfig'), 'config generated lacks InkingConfig');
 assert.ok(g.code.includes('_designWidth = ' + tv.design.width + ';'), 'design width mismatch');
+assert.ok(g.code.includes('_startupScene = "' + tv.startupScene + '";'), 'startup scene mismatch');
+assert.ok(g.code.includes('StartupScene()'), 'startup scene getter missing');
+assert.ok(!G.build({ ...spec, startupScene: '' }).ok, 'empty startupScene should fail');
+assert.ok(!G.build({ ...spec, startupScene: '   ' }).ok, 'whitespace startupScene should fail');
 
 // 3. AssetLibrary.json 视角 → 生成 cpp，与仓库样例生成物逐字一致
 const av = P.assetLibraryDocumentToView(assetParsed.doc);

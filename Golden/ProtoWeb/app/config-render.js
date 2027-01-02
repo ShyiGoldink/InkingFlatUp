@@ -411,7 +411,7 @@
             '<div>' +
               '<div class="eyebrow">WINDOW &amp; RUNTIME</div>' +
               '<h2>窗口与运行选项</h2>' +
-              '<p class="hint">布尔项用单选，<code>backdrop</code> 用颜色选择；都会写入 <code>InkingConfig</code> 的私有常量区。</p>' +
+              '<p class="hint">布尔项用单选，<code>backdrop</code> 用颜色选择，<code>startupScene</code> 填默认场景名；都会写入 <code>InkingConfig</code> 的私有常量区。</p>' +
             '</div>' +
           '</div>' +
           '<div class="option-list">' +
@@ -420,6 +420,18 @@
             boolRow('roundedCorners', '窗口是否要有圆角', '生成 <code>static constexpr bool roundedCorners = ...;</code>') +
             boolRow('isFullScreen', '是否启动即全屏', '生成 <code>static constexpr bool isFullScreen = ...;</code>') +
             boolRow('alwaysOnTop', '窗口是否总是置顶', '生成 <code>static constexpr bool alwaysOnTop = ...;</code>') +
+            '<div class="option-row">' +
+              '<div class="option-meta">' +
+                '<div class="option-title"><code>startupScene</code><span class="opt-cn">默认场景名（Show/Open 未显式指定场景时渲染它）</span></div>' +
+                '<div class="option-desc">生成 <code>StartupScene()</code> / <code>_startupScene</code>；默认 <code>MainScene</code>，不能为空，不能含控制字符或换行。</div>' +
+              '</div>' +
+              '<div class="asset-control">' +
+                '<input class="text-input" type="text" spellcheck="false" autocomplete="off" ' +
+                  'data-role="startup-scene" data-path="startupScene" ' +
+                  'value="' + esc(state.startupScene) + '" placeholder="MainScene" aria-label="默认场景名">' +
+                '<div class="field-error" data-error-for="startupScene"></div>' +
+              '</div>' +
+            '</div>' +
             '<div class="option-row">' +
               '<div class="option-meta">' +
                 '<div class="option-title"><code>backdrop</code><span class="opt-cn">letterbox 的留白颜色（默认纯黑不透明）</span></div>' +
