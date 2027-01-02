@@ -94,9 +94,45 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 find_package(SDL3_ttf CONFIG REQUIRED)
 find_package(SDL3_mixer CONFIG REQUIRED)
+find_package(PkgConfig REQUIRED)
+
+# ---------------------------------------------------------------------------
+# FFmpeg：可选 PRIVATE 依赖（沿用 InkingUIKit 的接入口径）
+#
+# FFmpeg 只有 pkg-config（libavcodec.pc …），没有 CMake config。
+# 判据跟着「探测结果」走，不开人工开关：探测到就链 `PkgConfig::FFMPEG` 并定义
+# `INK_HAS_FFMPEG`，没探测到给 WARNING 让构建照常（源码用
+# `#if defined(INK_HAS_FFMPEG)` 包住 FFmpeg 相关实现）。
+#
+# 为什么 PRIVATE：公开头不 include FFmpeg（PIMPL），消费者不需要 FFmpeg 的
+# include 路径；PUBLIC 传播会让"只要 UI、不要多媒体"的人被迫装开发包。
+#
+# ⚠️ `INK_HAS_FFMPEG` 与 FFmpeg 链接必须同进同出：只做一半就是
+# 「有宏没库」的链接错误，或者「有库没宏」的静默空壳。
+#
+# 版本号取单模块那份：`pkg_check_modules` 一次查多个模块时不写 `FFMPEG_VERSION`
+# （只写 `FFMPEG_<模块>_VERSION`），打印前者会是空括号。
+# ---------------------------------------------------------------------------
+pkg_check_modules(FFMPEG QUIET IMPORTED_TARGET
+    libavcodec libavformat libavutil libswresample libswscale)
+
+if(FFMPEG_FOUND)
+    message(STATUS
+        "FFmpeg: 已启用（libavcodec ${FFMPEG_libavcodec_VERSION}）")
+else()
+    message(WARNING
+        "找不到 FFmpeg（libavcodec / libavformat / libavutil / libswresample / "
+        "libswscale）：`INK_HAS_FFMPEG` 未定义，FFmpeg 相关源码走空实现分支。"
+        "要启用请装开发包后重新 cmake 配置——"
+        "Ubuntu: sudo apt install ffmpeg libavcodec-dev libavformat-dev "
+        "libavutil-dev libswscale-dev libswresample-dev；"
+        "MSYS2: pacman -S mingw-w64-ucrt-x86_64-ffmpeg")
+endif()
 
 # 别名目标不能直接 set_target_properties，跟到它指向的真目标再改属性。
-function(ink_mark_sdl_includes_system target)
+# FFmpeg 的 imported target 也走这里：`-Wpedantic -Werror` 严格门下第三方头
+# 必须标 SYSTEM，否则 libav* 头里的告警会把严格门判红。
+function(ink_mark_includes_system target)
     if(NOT TARGET ${target})
         return()
     endif()
@@ -117,8 +153,12 @@ foreach(_ink_sdl_target IN ITEMS
         SDL3_image::SDL3_image
         SDL3_ttf::SDL3_ttf
         SDL3_mixer::SDL3_mixer)
-    ink_mark_sdl_includes_system(${_ink_sdl_target})
+    ink_mark_includes_system(${_ink_sdl_target})
 endforeach()
+
+if(FFMPEG_FOUND)
+    ink_mark_includes_system(PkgConfig::FFMPEG)
+endif()
 
 target_link_libraries(inking
     PUBLIC
@@ -126,6 +166,11 @@ target_link_libraries(inking
         SDL3_image::SDL3_image
         SDL3_ttf::SDL3_ttf
         SDL3_mixer::SDL3_mixer)
+
+if(FFMPEG_FOUND)
+    target_link_libraries(inking PRIVATE PkgConfig::FFMPEG)
+    target_compile_definitions(inking PRIVATE INK_HAS_FFMPEG)
+endif()
 
 # ---------------------------------------------------------------------------
 # 按平台走不同配置
@@ -181,6 +226,12 @@ if(INKFLAT_STRICT_WARNINGS)
     # 借 `inking` 的 usage requirements 拿 include 路径与 PUBLIC 宏，
     # 免得两处各写一份、日后漏同步（漏了就是"门验的不是真实构建"）。
     target_link_libraries(inking_strict PRIVATE inking::inking)
+    # PRIVATE 的 FFmpeg 依赖与宏不会传播，必须跟探测结果同口径补一遍：
+    # 漏了宏，这道门编的是空实现分支，真实分支的告警一条都看不到。
+    if(FFMPEG_FOUND)
+        target_link_libraries(inking_strict PRIVATE PkgConfig::FFMPEG)
+        target_compile_definitions(inking_strict PRIVATE INK_HAS_FFMPEG)
+    endif()
     if(MSVC)
         target_compile_options(inking_strict PRIVATE /W4 /permissive- /utf-8 /WX)
     else()
