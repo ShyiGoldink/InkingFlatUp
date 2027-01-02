@@ -514,7 +514,9 @@ void InkingVideoPlayer::WorkerLoop() {
             bool queued = false;
             {
                 std::unique_lock<std::mutex> lock(_mutex);
-                _room.wait_for(lock, std::chrono::milliseconds(50), [this] {
+                // 真等待到队列有空位（或收到换片/退出等命令）再入队：
+                // 不能用 wait_for 超时后仍无条件 push，否则队列满时背压失效、帧会无限堆积
+                _room.wait(lock, [this] {
                     return _quit.load() || _hasPendingOpen || _closeRequested
                         || _hasPendingSeek || _frames.size() < kMaxQueuedFrames;
                 });
@@ -533,7 +535,8 @@ void InkingVideoPlayer::WorkerLoop() {
             bool queued = false;
             {
                 std::unique_lock<std::mutex> lock(_mutex);
-                _room.wait_for(lock, std::chrono::milliseconds(50), [this] {
+                // 同上：音频队列满了就真等，别超时后继续塞
+                _room.wait(lock, [this] {
                     return _quit.load() || _hasPendingOpen || _closeRequested
                         || _hasPendingSeek
                         || _audioBytes < kMaxQueuedAudioBytes;
