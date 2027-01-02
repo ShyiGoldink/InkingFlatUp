@@ -1,5 +1,6 @@
 #include <prefab/InkingButton.h>
 
+#include <InkingConfig.h>
 #include <render/InkingDraw.h>
 
 #include <SDL3/SDL.h>
@@ -11,27 +12,29 @@
 
 namespace {
 
-bool SameStateStyle(const InkingButtonStateStyle& a, const InkingButtonStateStyle& b) noexcept {
-    return a.color == b.color && InkingSameTransform(a.transform, b.transform)
-        && a.width == b.width && a.height == b.height;
+// 主题三态底色：字段为 0 时的默认（见 InkingConfig::ColorKey 注释）
+std::uint32_t ThemeColorFor(InkingThreeState state) noexcept {
+    switch (state) {
+        case InkingThreeState::Pressed:
+            return InkingConfig::Color(ColorKey::Accent);
+        case InkingThreeState::Hover:
+            return InkingConfig::Color(ColorKey::SurfaceHigh);
+        case InkingThreeState::Normal:
+        default:
+            return InkingConfig::Color(ColorKey::SurfaceLow);
+    }
 }
 
-bool SameThreeState(const InkingButtonThreeState& a, const InkingButtonThreeState& b) noexcept {
-    return SameStateStyle(a.normal, b.normal) && SameStateStyle(a.hover, b.hover)
-        && SameStateStyle(a.pressed, b.pressed) && a.transitionSeconds == b.transitionSeconds;
-}
-
-bool SameGeometry(const InkingButtonThreeState& a, const InkingButtonThreeState& b) noexcept {
-    return InkingSameTransform(a.normal.transform, b.normal.transform)
-        && InkingSameTransform(a.hover.transform, b.hover.transform)
-        && InkingSameTransform(a.pressed.transform, b.pressed.transform)
-        && a.normal.width == b.normal.width && a.normal.height == b.normal.height
-        && a.hover.width == b.hover.width && a.hover.height == b.hover.height
-        && a.pressed.width == b.pressed.width && a.pressed.height == b.pressed.height;
-}
-
-int RoundSize(float value) noexcept {
-    return value > 0.0f ? static_cast<int>(value + 0.5f) : 0;
+// 主题三态文字色：字段为 0 时的默认
+std::uint32_t ThemeTextColorFor(InkingThreeState state) noexcept {
+    switch (state) {
+        case InkingThreeState::Pressed:
+            return InkingConfig::Color(ColorKey::TextOnAccent);
+        case InkingThreeState::Hover:
+        case InkingThreeState::Normal:
+        default:
+            return InkingConfig::Color(ColorKey::TextPrimary);
+    }
 }
 
 }  // namespace
@@ -40,10 +43,6 @@ InkingButton::InkingButton(InkingWidget* parent, const InkingButtonData& data)
     : InkingImage(parent, data), _buttonData(data) {
     _buttonData.text = InkingSanitizeSingleLine(std::move(_buttonData.text));
     _color = _buttonData.color;
-    _displayColor = TargetColor(InkingThreeState::Normal);
-    _displayTransform = StyleFor(InkingThreeState::Normal).transform;
-    _displayWidth = TargetWidth(InkingThreeState::Normal);
-    _displayHeight = TargetHeight(InkingThreeState::Normal);
 }
 
 InkingButton::InkingButton(InkingWidget* parent, std::string text)
@@ -66,6 +65,16 @@ bool InkingButton::SetTextColor(std::uint32_t color) noexcept {
         return false;
     }
     _buttonData.textColor = color;
+    MarkRepaintDirty();
+    return true;
+}
+
+bool InkingButton::SetColor(std::uint32_t color) noexcept {
+    if (color == _buttonData.color) {
+        return false;
+    }
+    _buttonData.color = color;
+    _color = color;
     MarkRepaintDirty();
     return true;
 }
@@ -112,21 +121,6 @@ bool InkingButton::SetShape(const InkingShapeSpec& shape) noexcept {
     return true;
 }
 
-bool InkingButton::SetThreeState(const InkingButtonThreeState& threeState) noexcept {
-    if (SameThreeState(threeState, _buttonData.threeState)) {
-        return false;
-    }
-    const InkingButtonThreeState previous = _buttonData.threeState;
-    _buttonData.threeState = threeState;
-    if (!SameGeometry(previous, threeState)) {
-        MarkHitDirty();
-    }
-    if (ApplyCurrentTarget()) {
-        MarkRepaintDirty();
-    }
-    return true;
-}
-
 void InkingButton::SetClicked(InkingEvent<>::Handler handler) {
     if (_clickedToken != 0) {
         clickedEvent.Unsubscribe(_clickedToken);
@@ -141,53 +135,61 @@ void InkingButton::onClicked() {
     clickedEvent.Emit();
 }
 
+std::uint32_t InkingButton::ResolveColor() const noexcept {
+    return _buttonData.color != 0 ? _buttonData.color : ThemeColorFor(GetState());
+}
+
+std::uint32_t InkingButton::ResolveTextColor() const noexcept {
+    return _buttonData.textColor != 0 ? _buttonData.textColor
+                                      : ThemeTextColorFor(GetState());
+}
+
+void InkingButton::ActiveHitGeometry(InkingShapeSpec& shape, int& width,
+                                     int& height) const noexcept {
+    if (GetState() != InkingThreeState::Normal && _hoverGeometryValid) {
+        shape = _hoverShape;
+        width = _hoverWidth;
+        height = _hoverHeight;
+        return;
+    }
+    shape = _buttonData.shape;
+    width = GetWidth();
+    height = GetHeight();
+}
+
 void InkingButton::onRender(float pixelX, float pixelY) const {
     SDL_Renderer* renderer = inking_detail::currentRenderer();
     if (renderer == nullptr) {
         return;
     }
-    const int boxWidth = DisplayWidthInt();
-    const int boxHeight = DisplayHeightInt();
-    if (boxWidth <= 0 || boxHeight <= 0) {
+    const int width = GetWidth();
+    const int height = GetHeight();
+    if (width <= 0 || height <= 0) {
         return;
     }
     const float magnification = GetMagnification();
     const float mag = magnification > 0.0f ? magnification : 1.0f;
-    const InkingTransformSpec transform = CombineWithExternal(_displayTransform);
+    const InkingTransformSpec transform = CombineWithExternal(InkingTransformSpec{});
     const bool painted = InkingPaintImageByAssetId(
-        renderer, _buttonData.assetId, _buttonData.shape, boxWidth, boxHeight,
+        renderer, _buttonData.assetId, _buttonData.shape, width, height,
         mag, pixelX, pixelY, transform, _buttonData.fit, 0xFFFFFFFFu);
     if (!painted) {
-        inking_detail::fillShape(renderer, _buttonData.shape, boxWidth, boxHeight,
-                                 mag, pixelX, pixelY, transform, _displayColor);
+        inking_detail::fillShape(renderer, _buttonData.shape, width, height,
+                                 mag, pixelX, pixelY, transform, ResolveColor());
     }
     InkingSingleLineDrawParams params;
     params.text = _buttonData.text;
     params.fontSize = _buttonData.fontSize;
     params.fontAssetId = _buttonData.fontAssetId;
-    params.color = _buttonData.textColor;
+    params.color = ResolveTextColor();
     params.alignH = InkingTextAlignH::Center;
     params.alignV = InkingTextAlignV::Middle;
     params.pixelX = pixelX;
     params.pixelY = pixelY;
-    params.width = boxWidth;
-    params.height = boxHeight;
+    params.width = width;
+    params.height = height;
     params.transform = transform;
     InkingPaintAlignedSingleLine(renderer, params, _measureCache);
-}
-
-void InkingButton::onAnimationTick(float deltaSeconds) {
-    if (Advance(deltaSeconds)) {
-        MarkRepaintDirty();
-    }
-}
-
-void InkingButton::onSizeChanged() {
-    if (_transitioning) {
-        return;
-    }
-    _displayWidth = TargetWidth(_state);
-    _displayHeight = TargetHeight(_state);
 }
 
 void InkingButton::onPointerHover(bool hover) {
@@ -208,108 +210,50 @@ void InkingButton::onPointerClick(InkingPointerButton button, float, float) {
     onClicked();
 }
 
+void InkingButton::onStateTransition() noexcept {
+    if (GetState() == InkingThreeState::Normal) {
+        _hoverGeometryValid = false;
+    } else if (!_hoverGeometryValid) {
+        // 进入悬停/按下（之前是普通态）：拍下此刻几何作为滞回判定框
+        _hoverShape = _buttonData.shape;
+        _hoverWidth = GetWidth();
+        _hoverHeight = GetHeight();
+        _hoverGeometryValid = true;
+    }
+    MarkRepaintDirty();
+}
+
 InkingShapeBounds InkingButton::GetHitEnvelope() const {
-    bool hasBounds = false;
-    float minX = 0.0f;
-    float minY = 0.0f;
-    float maxX = 0.0f;
-    float maxY = 0.0f;
-    for (int i = 0; i < 3; ++i) {
-        const auto state = static_cast<InkingThreeState>(i);
-        int width = 0;
-        int height = 0;
-        InkingTransformSpec transform{};
-        StateGeometry(state, width, height, transform);
-        if (width <= 0 || height <= 0) {
-            continue;
-        }
-        const InkingShapeBounds bounds = InkingGetShapeBounds(_buttonData.shape, width, height);
-        const float centerX = static_cast<float>(width) * 0.5f;
-        const float centerY = static_cast<float>(height) * 0.5f;
-        const float left = bounds.x;
-        const float top = bounds.y;
-        const float right = bounds.x + bounds.width;
-        const float bottom = bounds.y + bounds.height;
-        const InkingVec2 corners[4] = {
-            InkingApplyTransform(transform, left, top, centerX, centerY),
-            InkingApplyTransform(transform, right, top, centerX, centerY),
-            InkingApplyTransform(transform, left, bottom, centerX, centerY),
-            InkingApplyTransform(transform, right, bottom, centerX, centerY)};
-        float stateMinX = corners[0].x;
-        float stateMinY = corners[0].y;
-        float stateMaxX = corners[0].x;
-        float stateMaxY = corners[0].y;
-        for (int k = 1; k < 4; ++k) {
-            if (corners[k].x < stateMinX) {
-                stateMinX = corners[k].x;
-            }
-            if (corners[k].x > stateMaxX) {
-                stateMaxX = corners[k].x;
-            }
-            if (corners[k].y < stateMinY) {
-                stateMinY = corners[k].y;
-            }
-            if (corners[k].y > stateMaxY) {
-                stateMaxY = corners[k].y;
-            }
-        }
-        if (!hasBounds) {
-            minX = stateMinX;
-            minY = stateMinY;
-            maxX = stateMaxX;
-            maxY = stateMaxY;
-            hasBounds = true;
-            continue;
-        }
-        if (stateMinX < minX) {
-            minX = stateMinX;
-        }
-        if (stateMaxX > maxX) {
-            maxX = stateMaxX;
-        }
-        if (stateMinY < minY) {
-            minY = stateMinY;
-        }
-        if (stateMaxY > maxY) {
-            maxY = stateMaxY;
-        }
+    const InkingShapeBounds current =
+        InkingGetShapeBounds(_buttonData.shape, GetWidth(), GetHeight());
+    if (!_hoverGeometryValid) {
+        return current;
     }
-    if (!hasBounds) {
-        return InkingShapeBounds{0.0f, 0.0f, static_cast<float>(GetWidth()),
-                                 static_cast<float>(GetHeight())};
-    }
-    return InkingShapeBounds{minX, minY, maxX - minX, maxY - minY};
+    const InkingShapeBounds snapshot =
+        InkingGetShapeBounds(_hoverShape, _hoverWidth, _hoverHeight);
+    const float left = current.x < snapshot.x ? current.x : snapshot.x;
+    const float top = current.y < snapshot.y ? current.y : snapshot.y;
+    const float rightCurrent = current.x + current.width;
+    const float rightSnapshot = snapshot.x + snapshot.width;
+    const float right = rightCurrent > rightSnapshot ? rightCurrent : rightSnapshot;
+    const float bottomCurrent = current.y + current.height;
+    const float bottomSnapshot = snapshot.y + snapshot.height;
+    const float bottom = bottomCurrent > bottomSnapshot ? bottomCurrent : bottomSnapshot;
+    return InkingShapeBounds{left, top, right - left, bottom - top};
 }
 
 bool InkingButton::HitTest(float worldX, float worldY) const {
-    // 滞回命中：常态只认常态几何——三态并集会比可见按钮大一圈，
-    // 指针还没摸到就触发 hover（常态态命中区外扩成隐形环）；
-    // 已进入 hover/pressed 后改用三态并集，外扩的环稳住缩放态，
-    // 指针停在边缘不会在两态之间抖动。GetHitEnvelope 仍返回三态并集，
-    // 作为命中索引的保守包络不受影响。
-    const bool onlyNormalGeometry = _state == InkingThreeState::Normal;
-    const float absX = GetAbsX();
-    const float absY = GetAbsY();
-    for (int i = 0; i < 3; ++i) {
-        const auto state = static_cast<InkingThreeState>(i);
-        if (onlyNormalGeometry && state != InkingThreeState::Normal) {
-            continue;
-        }
-        int width = 0;
-        int height = 0;
-        InkingTransformSpec transform{};
-        StateGeometry(state, width, height, transform);
-        if (width <= 0 || height <= 0) {
-            continue;
-        }
-        const InkingVec2 local = InkingInverseTransform(
-            transform, worldX - absX, worldY - absY,
-            static_cast<float>(width) * 0.5f, static_cast<float>(height) * 0.5f);
-        if (InkingShapeContains(_buttonData.shape, local.x, local.y, width, height)) {
-            return true;
-        }
+    // 滞回：普通态按当前几何判定；悬停/按下态按进入时拍下的快照几何判定，
+    // 这样 hover 中把按钮改小不会因指针立刻出界而抖振（快照回普通态清空）。
+    InkingShapeSpec shape = _buttonData.shape;
+    int width = GetWidth();
+    int height = GetHeight();
+    ActiveHitGeometry(shape, width, height);
+    if (width <= 0 || height <= 0) {
+        return false;
     }
-    return false;
+    return InkingShapeContains(shape, worldX - GetAbsX(), worldY - GetAbsY(),
+                               width, height);
 }
 
 InkingCursorShape InkingButton::GetCursorShape() const noexcept {
@@ -319,158 +263,4 @@ InkingCursorShape InkingButton::GetCursorShape() const noexcept {
 bool InkingButton::Activate() {
     onClicked();
     return true;
-}
-
-bool InkingButton::SetHovered(bool hovered) noexcept {
-    if (_hovered == hovered) {
-        return false;
-    }
-    _hovered = hovered;
-    return UpdateStateFromInput();
-}
-
-bool InkingButton::SetPressed(bool pressed) noexcept {
-    if (_pressed == pressed) {
-        return false;
-    }
-    _pressed = pressed;
-    return UpdateStateFromInput();
-}
-
-InkingThreeState InkingButton::GetState() const noexcept {
-    return _state;
-}
-
-std::uint32_t InkingButton::GetDisplayColor() const noexcept {
-    return _displayColor;
-}
-
-const InkingTransformSpec& InkingButton::GetDisplayTransform() const noexcept {
-    return _displayTransform;
-}
-
-InkingVec2 InkingButton::GetDisplaySize() const noexcept {
-    return InkingVec2{_displayWidth, _displayHeight};
-}
-
-bool InkingButton::Advance(float deltaSeconds) noexcept {
-    if (!_transitioning) {
-        return false;
-    }
-    const std::uint32_t previousColor = _displayColor;
-    const InkingTransformSpec previousTransform = _displayTransform;
-    const float previousWidth = _displayWidth;
-    const float previousHeight = _displayHeight;
-    _transitionElapsed += deltaSeconds > 0.0f ? deltaSeconds : 0.0f;
-    const std::uint32_t targetColor = TargetColor(_state);
-    const InkingTransformSpec targetTransform = StyleFor(_state).transform;
-    const float targetWidth = TargetWidth(_state);
-    const float targetHeight = TargetHeight(_state);
-    if (_transitionElapsed >= _transitionDuration) {
-        _displayColor = targetColor;
-        _displayTransform = targetTransform;
-        _displayWidth = targetWidth;
-        _displayHeight = targetHeight;
-        _transitioning = false;
-        _transitionElapsed = 0.0f;
-        _transitionDuration = 0.0f;
-    } else {
-        const float k = _transitionElapsed / _transitionDuration;
-        _displayColor = InkingMixColor(_fromColor, targetColor, k);
-        _displayTransform = InkingLerpTransform(_fromTransform, targetTransform, k);
-        _displayWidth = _fromWidth + (targetWidth - _fromWidth) * k;
-        _displayHeight = _fromHeight + (targetHeight - _fromHeight) * k;
-    }
-    return _displayColor != previousColor
-        || !InkingSameTransform(_displayTransform, previousTransform)
-        || _displayWidth != previousWidth || _displayHeight != previousHeight;
-}
-
-const InkingButtonStateStyle& InkingButton::StyleFor(InkingThreeState state) const noexcept {
-    switch (state) {
-        case InkingThreeState::Hover:
-            return _buttonData.threeState.hover;
-        case InkingThreeState::Pressed:
-            return _buttonData.threeState.pressed;
-        case InkingThreeState::Normal:
-        default:
-            return _buttonData.threeState.normal;
-    }
-}
-
-std::uint32_t InkingButton::TargetColor(InkingThreeState state) const noexcept {
-    const InkingButtonStateStyle& style = StyleFor(state);
-    return style.color != 0 ? style.color : _buttonData.color;
-}
-
-float InkingButton::TargetWidth(InkingThreeState state) const noexcept {
-    const float configured = StyleFor(state).width;
-    return configured > 0.0f ? configured : static_cast<float>(GetWidth());
-}
-
-float InkingButton::TargetHeight(InkingThreeState state) const noexcept {
-    const float configured = StyleFor(state).height;
-    return configured > 0.0f ? configured : static_cast<float>(GetHeight());
-}
-
-void InkingButton::StateGeometry(InkingThreeState state, int& width, int& height,
-                                 InkingTransformSpec& transform) const noexcept {
-    const InkingButtonStateStyle& style = StyleFor(state);
-    const float configuredWidth =
-        style.width > 0.0f ? style.width : static_cast<float>(GetWidth());
-    const float configuredHeight =
-        style.height > 0.0f ? style.height : static_cast<float>(GetHeight());
-    width = RoundSize(configuredWidth);
-    height = RoundSize(configuredHeight);
-    transform = CombineWithExternal(style.transform);
-}
-
-bool InkingButton::UpdateStateFromInput() noexcept {
-    const InkingThreeState next = _pressed ? InkingThreeState::Pressed
-        : (_hovered ? InkingThreeState::Hover : InkingThreeState::Normal);
-    if (next == _state) {
-        return false;
-    }
-    _state = next;
-    if (ApplyCurrentTarget()) {
-        MarkRepaintDirty();
-    }
-    return true;
-}
-
-bool InkingButton::ApplyCurrentTarget() noexcept {
-    const std::uint32_t targetColor = TargetColor(_state);
-    const InkingTransformSpec targetTransform = StyleFor(_state).transform;
-    const float targetWidth = TargetWidth(_state);
-    const float targetHeight = TargetHeight(_state);
-    const bool displayChanged = _displayColor != targetColor
-        || !InkingSameTransform(_displayTransform, targetTransform)
-        || _displayWidth != targetWidth || _displayHeight != targetHeight;
-    const float duration = _buttonData.threeState.transitionSeconds;
-    if (duration <= 0.0f || !displayChanged) {
-        _transitioning = false;
-        _transitionElapsed = 0.0f;
-        _transitionDuration = 0.0f;
-        _displayColor = targetColor;
-        _displayTransform = targetTransform;
-        _displayWidth = targetWidth;
-        _displayHeight = targetHeight;
-        return displayChanged;
-    }
-    _fromColor = _displayColor;
-    _fromTransform = _displayTransform;
-    _fromWidth = _displayWidth;
-    _fromHeight = _displayHeight;
-    _transitioning = true;
-    _transitionElapsed = 0.0f;
-    _transitionDuration = duration;
-    return true;
-}
-
-int InkingButton::DisplayWidthInt() const noexcept {
-    return RoundSize(_displayWidth);
-}
-
-int InkingButton::DisplayHeightInt() const noexcept {
-    return RoundSize(_displayHeight);
 }

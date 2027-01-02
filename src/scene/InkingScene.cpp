@@ -463,11 +463,22 @@ void InkingScene::ForgetNode(InkingWidget* node) noexcept {
         return;
     }
     if (_hoveredNode != nullptr && NodeInSubtree(node, _hoveredNode)) {
+        // 离开必达：悬停中的节点被摘除/换父时也要收到 hover(false)，派生类才能复位外观。
+        // 析构路径上派生部分已经析构，PointerSink 的动态转换会得到 nullptr，不会回调已死对象。
+        InkingWidget* oldHover = _hoveredNode;
         _hoveredNode = nullptr;
+        if (InkingPointerHandler* sink = PointerSink(oldHover)) {
+            sink->PushPointerHover(false);
+        }
     }
-    for (InkingWidget*& slot : _pressedNode) {
+    for (std::size_t i = 0; i < InkingPointerButtonCount; ++i) {
+        InkingWidget*& slot = _pressedNode[i];
         if (slot != nullptr && NodeInSubtree(node, slot)) {
+            InkingWidget* oldPressed = slot;
             slot = nullptr;
+            if (InkingPointerHandler* sink = PointerSink(oldPressed)) {
+                sink->PushPointerPress(static_cast<InkingPointerButton>(i), false);
+            }
         }
     }
     if (_singleFocus != nullptr && NodeInSubtree(node, _singleFocus)) {

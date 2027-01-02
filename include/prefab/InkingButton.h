@@ -10,7 +10,11 @@
 #include <cstdint>
 #include <string>
 
-// 预制件：带三态外观、底色（纯色或图片）、居中单行文字与点击能力的按钮
+// 预制件：按钮（三态状态入口 + 默认外观 + 底色/图片 + 居中单行文字 + 点击）
+//
+// 开箱可用：构造后按当前主题的三态默认色显示（见 InkingButtonData），指针进出由
+// InkingThreeStateAble 维护状态。要自定义外观（改底色/文字/字体色、Resize、换图…）
+// 请基于派生类，重写 onStateNormal / onStateHover / onStatePressed 三个状态钩子。
 class InkingButton : public InkingImage, public InkingClickAble, public InkingThreeStateAble {
 public:
     InkingButton(InkingWidget* parent, const InkingButtonData& data);
@@ -21,11 +25,13 @@ public:
     InkingImageFit GetFit() const noexcept { return _buttonData.fit; }
     const InkingShapeSpec& GetShape() const noexcept override { return _buttonData.shape; }
     const std::string& GetText() const noexcept { return _buttonData.text; }
-    bool IsTransitioning() const noexcept { return _transitioning; }
 
     // 换文字：清洗为单行，变了标重绘脏
     bool SetText(std::string text) noexcept;
+    // 换文字颜色：0 = 跟随主题三态文字色，非 0 固定
     bool SetTextColor(std::uint32_t color) noexcept;
+    // 换底色：0 = 跟随主题三态底色，非 0 固定
+    bool SetColor(std::uint32_t color) noexcept;
     bool SetFontSize(float fontSize) noexcept;
     bool SetFontAssetId(std::uint32_t fontAssetId) noexcept;
     // 换底图与适配：assetId 为 0 清图，未注册或读失败保留旧图
@@ -34,8 +40,6 @@ public:
     bool SetFit(InkingImageFit fit) noexcept;
     // 换形状：标重绘脏与命中脏
     bool SetShape(const InkingShapeSpec& shape) noexcept;
-    // 换三态配置：从当前显示值走向当前状态的新目标
-    bool SetThreeState(const InkingButtonThreeState& threeState) noexcept;
 
     // 点击事件槽；一次点击先发它，再调 onClicked
     InkingEvent<> clickedEvent;
@@ -49,51 +53,34 @@ public:
     InkingCursorShape GetCursorShape() const noexcept override;
     bool Activate() override;
 
-    bool SetHovered(bool hovered) noexcept override;
-    bool SetPressed(bool pressed) noexcept override;
-    InkingThreeState GetState() const noexcept override;
-    std::uint32_t GetDisplayColor() const noexcept override;
-    const InkingTransformSpec& GetDisplayTransform() const noexcept override;
-    InkingVec2 GetDisplaySize() const noexcept override;
-    bool Advance(float deltaSeconds) noexcept override;
-
 protected:
+    // 钩子：一次完整点击（按下与抬起都落在本组件内）
     virtual void onClicked();
 
+    // 状态钩子 onStateNormal / onStateHover / onStatePressed 来自 InkingThreeStateAble，
+    // 基类默认空实现；派生类在这里写自己的外观切换，离开时由 onStateNormal 复位自己的字段。
+
     void onRender(float pixelX, float pixelY) const override;
-    void onAnimationTick(float deltaSeconds) override;
-    void onSizeChanged() override;
     void onPointerHover(bool hover) override;
     void onPointerPress(InkingPointerButton button, bool press) override;
     void onPointerClick(InkingPointerButton button, float designX, float designY) override;
 
+    // 内部过渡：进出三态时拍/清滞回快照并标重绘脏（final，业务请用三态钩子）
+    void onStateTransition() noexcept final;
+
 private:
-    const InkingButtonStateStyle& StyleFor(InkingThreeState state) const noexcept;
-    std::uint32_t TargetColor(InkingThreeState state) const noexcept;
-    float TargetWidth(InkingThreeState state) const noexcept;
-    float TargetHeight(InkingThreeState state) const noexcept;
-    void StateGeometry(InkingThreeState state, int& width, int& height,
-                       InkingTransformSpec& transform) const noexcept;
-    bool UpdateStateFromInput() noexcept;
-    bool ApplyCurrentTarget() noexcept;
-    int DisplayWidthInt() const noexcept;
-    int DisplayHeightInt() const noexcept;
+    // 当前状态应使用的底色 / 文字色（字段为 0 时按主题取）
+    std::uint32_t ResolveColor() const noexcept;
+    std::uint32_t ResolveTextColor() const noexcept;
+    // 命中判定的几何：悬停/按下且有快照时用快照，否则用当前几何
+    void ActiveHitGeometry(InkingShapeSpec& shape, int& width, int& height) const noexcept;
 
     InkingButtonData _buttonData;
     InkingEvent<>::Token _clickedToken = 0;
-    bool _hovered = false;
-    bool _pressed = false;
-    InkingThreeState _state = InkingThreeState::Normal;
-    std::uint32_t _displayColor = 0;
-    InkingTransformSpec _displayTransform{};
-    float _displayWidth = 0.0f;
-    float _displayHeight = 0.0f;
-    bool _transitioning = false;
-    float _transitionElapsed = 0.0f;
-    float _transitionDuration = 0.0f;
-    std::uint32_t _fromColor = 0;
-    InkingTransformSpec _fromTransform{};
-    float _fromWidth = 0.0f;
-    float _fromHeight = 0.0f;
+    // 滞回快照：进入悬停/按下时拍下的几何，回普通态清空
+    bool _hoverGeometryValid = false;
+    InkingShapeSpec _hoverShape = InkingShapeSpec::Rect();
+    int _hoverWidth = 0;
+    int _hoverHeight = 0;
     mutable InkingTextMeasureCache _measureCache;
 };

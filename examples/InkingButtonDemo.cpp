@@ -16,8 +16,9 @@
  * 窗口内交互：
  * - 直接点击顶部 5 个排列按钮（ModeChip）切换排列：横严 / 横自(每排3个) / 网格4x2 / 网格3x2(多余裁剪) / 竖严；
  *   这一排排列按钮本身也由一个 InkingLayout 排布（两套布局同屏）。
- * - 下方 8 个按钮是 prefab InkingButton：悬停放大上浮、按下缩小（带 0.12s 过渡），
- *   底图来自三态图集，悬停/按下时切到对应子图；点击后文字变 "HIT n" 并累加计数。
+ * - 下方 8 个按钮是 prefab InkingButton 的派生类（DemoButton）：默认外观走 InkingConfig
+ *   三态主题色；示例在 onStateNormal/onStateHover/onStatePressed 钩子里自己换图集子图并改
+ *   文字颜色（离开由 onStateNormal 恢复），不需要每帧同步。点击后文字变 "HIT n" 并累加计数。
  * - 键盘数字 1-5、小键盘 1-5 或 F1-F5（不受中文输入法影响）也可切换排列；R 重置计数；Esc/关窗退出。
  * - 拖动窗口改变大小可看按钮随容器实时重排。
  *
@@ -246,22 +247,27 @@ private:
     std::string _label;
 };
 
-// ---------- 主角：prefab InkingButton 的演示壳 ----------
-// InkingButton 的三态样式只带 color/transform/width/height，不带每态图片；
-// 三态图集的接入方式：每帧把当前状态映射到对应子图 assetId 调 SetAssetId
-// （相等时早退，不产生脏），顺便覆盖"运行期换图"路径。
+// ---------- 主角：prefab InkingButton 的派生壳 ----------
+// InkingButton 自身只有状态入口和默认主题三态色；换图/改文字色这类外观由派生类在
+// 三个状态钩子里自己写：进入改，离开（onStateNormal）改回。无需每帧同步。
 class DemoButton : public InkingButton {
 public:
     using InkingButton::InkingButton;
 
     int clicks = 0;
 
-    void SyncStateImage() noexcept {
-        const std::uint32_t wanted =
-            GetState() == InkingThreeState::Pressed ? kBtnAtlasPressed
-            : GetState() == InkingThreeState::Hover ? kBtnAtlasHover
-            : kBtnAtlasNormal;
-        SetAssetId(wanted);
+protected:
+    void onStateNormal() override {
+        SetAssetId(kBtnAtlasNormal);
+        SetTextColor(0xFFFFFFFFu);
+    }
+    void onStateHover() override {
+        SetAssetId(kBtnAtlasHover);
+        SetTextColor(0xFFFFE08Au);
+    }
+    void onStatePressed() override {
+        SetAssetId(kBtnAtlasPressed);
+        SetTextColor(0xFFFFFFFFu);
     }
 };
 
@@ -347,8 +353,8 @@ const char* ModeShortText(DemoMode m) {
     return "";
 }
 
-// 演示按钮的数据：底图 = 三态图集常态帧，Contain 适配（160x60 恰好 8:3 满铺），
-// 悬停放大上浮、按下缩小，0.12s 过渡；画不出图时退回占位色填充。
+// 演示按钮的数据：底图 = 三态图集常态帧，Contain 适配（160x60 恰好 8:3 满铺）；
+// 画不出图时退回占位色填充。三态切换在 DemoButton 的钩子里自己做。
 InkingButtonData MakeDemoButtonData(int x, int y, const std::string& label) {
     InkingButtonData d;
     d.offsetX = static_cast<float>(x);
@@ -363,11 +369,6 @@ InkingButtonData MakeDemoButtonData(int x, int y, const std::string& label) {
     d.fontSize = 18.0f;
     d.textColor = 0xFFFFFFFFu;
     d.shape = InkingShapeSpec::RoundedRect(12.0f);
-    d.threeState.transitionSeconds = 0.12f;
-    d.threeState.hover.transform.scale = 1.05f;
-    d.threeState.hover.transform.translateY = -2.0f;
-    d.threeState.pressed.transform.scale = 0.94f;
-    d.threeState.pressed.transform.translateY = 1.0f;
     return d;
 }
 
@@ -427,13 +428,6 @@ struct DemoWorld {
             c->active = (c->Mode() == m);
         }
         scene.FlushLayouts();
-    }
-
-    // 每帧把三态映射到图集子图（相等早退）
-    void SyncButtonImages() {
-        for (auto& b : buttons) {
-            b->SyncStateImage();
-        }
     }
 
     void Resize(int w, int h) {
@@ -516,7 +510,7 @@ struct Frame {
     }
 };
 
-// 图集 + 三态联动 + 文字的独立小场景验证（160x60 恰好等于图集帧的 8:3，Contain 满铺）
+// 图集 + 三态钩子 + 文字 + 滞回快照的独立小场景验证（160x60 恰好等于图集帧的 8:3，Contain 满铺）
 void TestAtlasButton() {
     constexpr int W = 240;
     constexpr int H = 140;
@@ -526,7 +520,6 @@ void TestAtlasButton() {
     scene.FlushLayouts();
 
     InkingButtonData data = MakeDemoButtonData(40, 40, "ATLAS");
-    data.threeState.transitionSeconds = 0.0f;  // 像素断言用快照态，免过渡
     DemoButton button(&scene, data);
     // Part B 没有 DemoWorld 统一订阅，这里自己接：点击 → 计数 + SetText
     button.SetClicked([&button]() {
@@ -544,18 +537,16 @@ void TestAtlasButton() {
     CHECK(NearColor(ReadPx(shot, 41, 41), 0, 0, 0, 60));
     SDL_DestroySurface(shot);
 
-    // 悬停：状态变 + 子图切到帧 1 亮蓝 (76,155,232)
+    // 悬停：状态变，onStateHover 钩子自动切到帧 1 亮蓝 (76,155,232)
     CHECK(button.SetHovered(true));
-    button.SyncStateImage();
     CHECK(button.GetState() == InkingThreeState::Hover);
     CHECK(button.GetAssetId() == kBtnAtlasHover);
     shot = frame.Shot(scene);
     CHECK(NearColor(ReadPx(shot, 55, 70), 76, 155, 232));
     SDL_DestroySurface(shot);
 
-    // 按下：子图切到帧 2 绿 (28,150,84)
+    // 按下：onStatePressed 自动切到帧 2 绿 (28,150,84)
     CHECK(button.SetPressed(true));
-    button.SyncStateImage();
     CHECK(button.GetAssetId() == kBtnAtlasPressed);
     shot = frame.Shot(scene);
     CHECK(NearColor(ReadPx(shot, 55, 70), 28, 150, 84));
@@ -563,10 +554,8 @@ void TestAtlasButton() {
 
     // 松开回悬停，再移出回常态：子图回到帧 0
     CHECK(button.SetPressed(false));
-    button.SyncStateImage();
     CHECK(button.GetAssetId() == kBtnAtlasHover);
     CHECK(button.SetHovered(false));
-    button.SyncStateImage();
     CHECK(button.GetAssetId() == kBtnAtlasNormal);
     shot = frame.Shot(scene);
     CHECK(NearColor(ReadPx(shot, 55, 70), 52, 101, 164));
@@ -582,19 +571,29 @@ void TestAtlasButton() {
     CHECK(button.clicks == 1);
     CHECK(button.GetText() == "HIT 1");
 
-    // 滞回命中（2027-01-01 改）：常态只认常态几何，并集外扩的隐形环不再命中；
-    // 进入 hover 后改用并集稳态，边缘不抖
+    // 滞回快照：常态按当前几何；进入悬停时拍下当时几何，悬停中改小尺寸仍按快照判命中，
+    // 移出快照几何才离开；回常态清空快照，命中回到当前几何
     scene.SetPointerState(5.0f, 5.0f, false, true);  // 指针先移出按钮回常态
     scene.DispatchPointer();
     CHECK(button.GetState() == InkingThreeState::Normal);
-    CHECK(button.HitTest(41.0f, 70.0f));    // 常态内缘
-    CHECK(!button.HitTest(38.0f, 70.0f));   // 常态左缘外 2px（旧并集环内，现在必须 miss）
-    CHECK(button.SetHovered(true));
-    button.SyncStateImage();
-    CHECK(button.HitTest(38.0f, 70.0f));    // hover 态：并集稳态恢复命中
-    CHECK(button.SetHovered(false));
-    button.SyncStateImage();
-    CHECK(!button.HitTest(38.0f, 70.0f));   // 回常态：环消失
+    CHECK(button.HitTest(41.0f, 70.0f));   // 常态内缘
+    CHECK(!button.HitTest(38.0f, 70.0f));  // 常态左缘外 2px miss
+    // 指针真正进入（走场景管线，进入悬停时拍下 160x60 几何）
+    scene.SetPointerState(120.0f, 70.0f, false, true);
+    scene.DispatchPointer();
+    CHECK(button.GetState() == InkingThreeState::Hover);
+    CHECK(button.GetAssetId() == kBtnAtlasHover);
+    CHECK(!button.HitTest(38.0f, 70.0f));  // 悬停快照 = 进入时常态几何，不会外扩出隐形环
+    CHECK(button.Resize(80, 30));          // 悬停中改小（按钮自身当前几何 80x30）
+    CHECK(button.HitTest(180.0f, 70.0f));  // 快照仍是 160x60：原右侧仍算命中
+    CHECK(button.HitTest(180.0f, 90.0f));  // 原下侧仍算命中
+    scene.SetPointerState(205.0f, 70.0f, false, true);  // 移出快照右缘才离开
+    scene.DispatchPointer();
+    CHECK(button.GetState() == InkingThreeState::Normal);
+    CHECK(button.GetAssetId() == kBtnAtlasNormal);
+    CHECK(!button.HitTest(180.0f, 70.0f)); // 回常态清快照，按当前 80x30 判定 miss
+    CHECK(button.HitTest(41.0f, 50.0f));
+    CHECK(button.Resize(160, 60));
 
     // 换回未注册编号应被拒绝并保留旧图（换图入口的边界行为）
     CHECK(!button.SetAssetId(999));
@@ -616,17 +615,14 @@ int RunSelfTest() {
     auto hover = [&](float x, float y) {
         world.scene.SetPointerState(x, y, false, true);
         world.scene.DispatchPointer();
-        world.SyncButtonImages();
     };
     auto press = [&](float x, float y) {
         world.scene.SetPointerState(x, y, true, true);
         world.scene.DispatchPointer();
-        world.SyncButtonImages();
     };
     auto release = [&](float x, float y) {
         world.scene.SetPointerState(x, y, false, true);
         world.scene.DispatchPointer();
-        world.SyncButtonImages();
     };
     auto clickAt = [&](float x, float y) {
         hover(x, y);
@@ -670,7 +666,7 @@ int RunSelfTest() {
     CHECK(world.mode == DemoMode::VStrict);
     CHECK(world.hud.lastText == "BTN 1 HIT 2");
 
-    // 6. 悬停/按下：三态状态与图集子图联动（SyncStateImage 已在 clickAt 里调用）
+    // 6. 悬停/按下：三态状态与图集子图联动（由 DemoButton 的状态钩子自动切换）
     hover(b0->GetAbsX() + b0->GetWidth() * 0.5f, b0->GetAbsY() + b0->GetHeight() * 0.5f);
     CHECK(b0->GetState() == InkingThreeState::Hover);
     CHECK(b0->GetAssetId() == kBtnAtlasHover);
@@ -802,8 +798,7 @@ int main(int argc, char** argv) {
                                         (mask & SDL_BUTTON_LMASK) != 0u, pointerInside);
             world.scene.DispatchPointer();
 
-            // 三态 → 图集子图联动 + 过渡推进（onAnimationTick 走 TickFrame）
-            world.SyncButtonImages();
+            // 三态外观由 DemoButton 的状态钩子自己切图/换字色（不需要每帧同步）
             world.scene.TickFrame(deltaSeconds);
 
             SDL_SetRenderDrawColor(renderer, 236, 240, 246, 255);

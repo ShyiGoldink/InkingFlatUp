@@ -1,34 +1,25 @@
 #pragma once
 
 #include <dataStruct/InkingShapeSpec.h>
-#include <dataStruct/InkingTransform.h>
 #include <image/InkingImageData.h>
 
 #include <cstdint>
 #include <string>
 
-// 单个状态的样式：color 为 0 表示沿用按钮底色，width/height <= 0 表示沿用组件自身尺寸
-struct InkingButtonStateStyle {
-    std::uint32_t color = 0;
-    InkingTransformSpec transform{};
-    float width = 0.0f;
-    float height = 0.0f;
-};
-
-// 三态样式配置；transitionSeconds <= 0 表示状态切换立即到位
-struct InkingButtonThreeState {
-    InkingButtonStateStyle normal{};
-    InkingButtonStateStyle hover{};
-    InkingButtonStateStyle pressed{};
-    float transitionSeconds = 0.0f;
-};
-
-// 按钮数据：图片数据之上加文字、形状与三态样式
+// 按钮数据：图片数据之上加文字、形状与颜色
+// color / textColor 为 0 表示跟随当前主题的三态默认色（InkingConfig），非 0 固定此色：
+//   底色   Normal = SurfaceLow  Hover = SurfaceHigh  Pressed = Accent
+//   文字色 Normal = TextPrimary Hover = TextPrimary Pressed = TextOnAccent
 struct InkingButtonData : InkingImageData {
+    InkingButtonData() noexcept {
+        // 父结构 InkingAnchorData::color 的默认是通用占位蓝；按钮底色默认 0（跟随主题三态色）
+        color = 0;
+    }
+
     std::string text;
     float fontSize = 16.0f;
     std::uint32_t fontAssetId = 0;
-    std::uint32_t textColor = 0xFFFFFFFFu;
-    InkingButtonThreeState threeState{};
+    // 0 = 跟随主题三态文字色，非 0 固定
+    std::uint32_t textColor = 0;
     InkingShapeSpec shape = InkingShapeSpec::Rect();
 };

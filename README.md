@@ -82,9 +82,10 @@ Golden 的资源库可从 TexturePacker 导出的图集 JSON（Hash / Array）+ 
 
 ### 按钮预制件（InkingButton）
 
-- `InkingButton`（`prefab/InkingButton.h`）：`InkingButtonData`（继承 `InkingImageData`）设 `text / fontSize / fontAssetId / textColor`、`shape`、`color`（纯色底/占位色）、`assetId / fit`（有图时画图，画不出退回 `color` 填充）与 `threeState`。文字单行居中画在显示尺寸内并裁在按钮框内；`SetText / SetTextColor / SetFontSize / SetFontAssetId / SetImage / SetAssetId / SetFit / SetShape / SetThreeState` 均相等早退、按需标重绘脏（`SetShape`、三态几何变化另标命中脏）。
-- 三态：`InkingThreeStateAble` 新增 `GetDisplaySize()`（`x=宽、y=高`，不启用每态尺寸时返回组件宽高）。`InkingButtonThreeState` 的三态各有 `color`（`0` = 沿用 `color`）、`transform`、`width/height`（`<=0` = 沿用组件尺寸）与总过渡时长 `transitionSeconds`（`<=0` 立即到位，否则按线性插值同步推进颜色/变换/尺寸，挂在 `onAnimationTick`）；`SetHovered / SetPressed` 由场景指针事件转发（只认主键），`GetState()` 优先级 按下 > 悬停 > 普通；`onPointerClick` 与 `Activate()` 触发 `onClicked()` → `clickedEvent`（`SetClicked(handler)` 可设单一回调，重复设置替换）。默认三态未配置时行为与普通按钮一致。
-- 语义：显示尺寸只影响绘制（底图/形状/文字居中与裁剪）与命中，不改组件 `_width/_height`（布局尺寸与锚点不动）；`HitTest` 取三态几何并集、`GetHitEnvelope` 取三态包络，避免悬停缩放引起的命中抖动；光标为 `Hand`，默认挡点击（`SetHitPassThrough` 可改）。
+- `InkingButton`（`prefab/InkingButton.h`）：开箱可用，也可作为派生基类。`InkingButtonData`（继承 `InkingImageData`）设 `text / fontSize / fontAssetId / textColor`、`shape`、`color`（纯色底/占位色）、`assetId / fit`（有图时画图，画不出退回 `color` 填充）。`color`、`textColor` 为 `0` 表示跟随当前主题三态色（`InkingConfig`：底色 Normal `SurfaceLow` / Hover `SurfaceHigh` / Pressed `Accent`，文字色 Normal、Hover `TextPrimary` / Pressed `TextOnAccent`），非 `0` 则固定此色。文字单行居中画在组件真实宽高内并裁在按钮框内；`SetText / SetTextColor / SetColor / SetFontSize / SetFontAssetId / SetImage / SetAssetId / SetFit / SetShape` 均相等早退、按需标重绘脏（`SetShape` 另标命中脏）。
+- 状态与钩子：状态（`_hovered / _pressed / _state`）由 `InkingThreeStateAble` 持有并推进，`SetHovered / SetPressed / GetState / IsHovered / IsPressed` 为状态入口（优先级 按下 > 悬停 > 普通）。状态真正变化时先调 `onStateTransition()`（组件内部：拍/清滞回快照并标重绘脏，final），再按目标态调 `onStateNormal`（恢复默认态）/ `onStateHover`（进入悬停）/ `onStatePressed`（进入按下）之一；调时 `GetState()` 已是新态。默认外观由 `onRender` 按状态 + 主题实时取；要自定义外观（换图、改字色、Resize 等）就派生并重写这三个钩子，离开时在 `onStateNormal` 复位自己的字段。
+- 点击语义：`press` 是键状态（按下/抬起成对，拖出/失焦等取消路径只有 `press(false)`），`click` 仅按下与抬起都落在本组件内才发。`onPointerPress` 只认主键并转 `SetPressed`，点击触发 `onClicked()` → `clickedEvent`（`SetClicked(handler)` 替换式订阅），`Activate()` 也可触发点击。
+- 滞回与命中：普通态按当前几何（`shape` + 真实宽高）命中；进入悬停/按下时拍下当时几何作为快照（悬停↔按下之间不重拍，回普通态清空），悬停/按下期间 `HitTest` 按快照几何 + 当前位置判定——悬停中把按钮改小不会立刻出界回弹、改大也不会把新露出的区域立刻算进来。`GetHitEnvelope` 取当前几何与快照几何的并集。光标为 `Hand`，默认挡点击（`SetHitPassThrough` 可改）。
 
 ## 加入我们
 
