@@ -6,6 +6,7 @@
 #include <render/InkingTextTexture.h>
 #include <timeline/Timeline.h>
 #include <input/ShortcutRegistry.h>
+#include <audio/InkingAudio.h>
 
 #include <SDL3/SDL.h>
 
@@ -766,7 +767,7 @@ bool InkingWindow::stepFrame() {
 
     s.timeline.Advance(deltaSeconds);
 
-        // 回补点(音频): 搬入音频模块后在每帧此处调 InkingAudioTick(deltaSeconds)
+    InkingAudioTick(static_cast<float>(deltaSeconds));
 
     warnIfBackgroundAlphaIgnored(window.GetBackgroundColor(),
                                  InkingConfig::Transparent());
@@ -1413,6 +1414,8 @@ bool InkingWindow::Open(const std::string& sceneName) {
 
     SetMagnification(letterboxMagnification(s.window));
 
+    (void)InkingAudioInit();
+
     s.open = true;
     s.sceneName = sceneName;
 
@@ -1454,7 +1457,7 @@ void InkingWindow::DispatchShortcuts(InkingKeyboardInput& keyboard) {
 
 void InkingWindow::Close() {
     WindowState& s = state();
-        // 回补点(音频): 搬入音频模块后在渲染器销毁前调 InkingAudioShutdown()
+    InkingAudioShutdown();
     if (s.renderer != nullptr) {
         // 缓存契约：全局文字/图集缓存同一时刻只属于一台渲染器，销毁渲染器前必须先 ReleaseText()
         inking_detail::ReleaseText();
