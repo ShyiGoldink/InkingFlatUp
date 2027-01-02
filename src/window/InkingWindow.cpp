@@ -701,6 +701,11 @@ void applyCursor(WindowState& s) {
 
 }
 
+InkingWindow& InkingWindow::Instance() noexcept {
+    static InkingWindow* inst = new InkingWindow();
+    return *inst;
+}
+
 InkingWindow::InkingWindow()
     : InkingWidget(nullptr, rootAnchorData(), Tag::Window) {
     Init();

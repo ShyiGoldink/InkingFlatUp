@@ -36,10 +36,7 @@ struct InkingAssetEntry {
 class InkingAssetManager {
 public:
     //懒加载单例
-    static InkingAssetManager& Instance() noexcept {
-        static InkingAssetManager* inst = new InkingAssetManager();
-        return *inst;
-    }
+    static InkingAssetManager& Instance() noexcept;
     InkingAssetManager(const InkingAssetManager&) = delete;
     InkingAssetManager& operator=(const InkingAssetManager&) = delete;
     InkingAssetManager(InkingAssetManager&&) = delete;

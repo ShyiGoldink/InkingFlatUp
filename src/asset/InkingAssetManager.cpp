@@ -78,6 +78,11 @@ std::string ResolveAssetRoot() {
 
 }  // namespace
 
+InkingAssetManager& InkingAssetManager::Instance() noexcept {
+    static InkingAssetManager* inst = new InkingAssetManager();
+    return *inst;
+}
+
 InkingAssetManager::InkingAssetManager() {
     init();
 }

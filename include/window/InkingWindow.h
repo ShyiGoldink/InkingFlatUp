@@ -15,10 +15,7 @@ class InkingScene;
 
 class InkingWindow : public InkingWidget {
 public:
-    static InkingWindow& Instance() noexcept {
-        static InkingWindow* inst = new InkingWindow();
-        return *inst;
-    }
+    static InkingWindow& Instance() noexcept;
     InkingWindow(const InkingWindow&) = delete;
     InkingWindow& operator=(const InkingWindow&) = delete;
 

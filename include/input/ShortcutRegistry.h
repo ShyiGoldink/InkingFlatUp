@@ -18,10 +18,7 @@ public:
     using Action = std::function<void()>;
     using Id = std::uint64_t;
 
-    static InkingShortcutRegistry& Instance() noexcept {
-        static InkingShortcutRegistry* inst = new InkingShortcutRegistry();
-        return *inst;
-    }
+    static InkingShortcutRegistry& Instance() noexcept;
     InkingShortcutRegistry(const InkingShortcutRegistry&) = delete;
     InkingShortcutRegistry& operator=(const InkingShortcutRegistry&) = delete;
 

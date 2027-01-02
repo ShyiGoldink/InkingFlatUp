@@ -5,6 +5,11 @@
 #include <utility>
 #include <cstdio>
 
+InkingShortcutRegistry& InkingShortcutRegistry::Instance() noexcept {
+    static InkingShortcutRegistry* inst = new InkingShortcutRegistry();
+    return *inst;
+}
+
 InkingShortcutRegistry::Id InkingShortcutRegistry::Bind(const InkingShortcut& shortcut,
                                             Action action, std::string label) {
     if (shortcut.Empty() || !action) {
