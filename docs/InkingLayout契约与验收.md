@@ -22,7 +22,12 @@
    - 在 `Grid` 下**不关心**内部填充模式。
 3. **被排列者选项 `InkingLayoutItemMode`**（在 `InkingWidget::GetLayoutItemMode()` 上，默认 `Unchanged`）：
    - `Auto`（子组件自动）= 放大缩小占满空隙，下限 **2px**；在 H/V 里只改主轴尺寸（横向改宽、纵向调高），交叉轴保持自然尺寸；在 Grid 里宽高都撑满格子。
-   - `Unchanged` 不改变大小 = 布局不改它尺寸，位置放在对应槽位左上角。
+   - `Unchanged` 不改变大小 = 布局不改它尺寸，位置放在对应槽位左上角（设置对齐后在槽位内按对齐偏移）。
+4. **对齐 `horizontalAlign` / `verticalAlign`** 与 **四边内边距 `paddingLeft/Top/Right/Bottom`**（2027-01-02 新增）：
+   - 内容区 = 容器去掉四边内边距（负值按 0，剩余不足按 0）；所有排列和对齐都在内容区内算，输出再平移到相对容器左上角。
+   - 线性模式：主轴方向用 `horizontalAlign`（横向）/ `verticalAlign`（纵向）对齐整组（无 `Auto` 项时整体偏移；有 `Auto` 项已吃满主轴不再偏移）；交叉方向的枚举同时管**整块排的靠边/居中**与**行内每项在行交叉跨度内的对齐**（如行高 24 内 16 高的文字垂直居中）。默认 `Left` / `Top` + 零内边距 = 旧行为不变。
+   - Grid：格子填满内容区；`Unchanged` 项在各自格子内按两轴对齐偏移，`Auto` 项撑满格子不偏移。
+   - 内容溢出容器时居中/末尾对齐会产生负坐标（向两侧溢出），由拥有者的 `SetSubtreeClip(true)` 裁剪。
 
 ### 各模式公式（全为设计坐标，相对父组件左上角）
 - **横向严格**：所有可见孩子从左到右排。先扣掉 `Unchanged` 孩子的自然宽与所有横向空隙，剩余空间由 `Auto` 孩子平分，每个夹到 `≥ 2px`；若不足 2px 则全部按 2px 画，互不重叠（游标按最终宽度推进），总宽超父组件则向右溢出。
@@ -33,9 +38,9 @@
   - 格宽 = `(父宽 - 横向空隙×(C-1)) ÷ C`，格高 = `(父高 - 纵向空隙×(R-1)) ÷ R`，最小 2px（甲）。
   - **B 列优先填充**：第 `k` 个可见孩子（0 基）放在 `col = k / R`、`row = k % R` —— 每列塞满 R 个再进下一列。
   - **多余顺延到框外**：`col >= C` 的孩子自然排在第 C+1、C+2… 列，位置紧接窗口右侧并使用同一套格宽格高；父容器开裁剪后不可见也不可点。删掉前面的孩子，后面的自动按列序补进窗口。
-  - 格内 `Auto` 撑满格子（≥2px）；`Unchanged` 保持原尺寸放格子左上角。
+  - 格内 `Auto` 撑满格子（≥2px）；`Unchanged` 保持原尺寸放格子左上角（设置对齐后在格子内偏移）。
 - **其它统一默认**：
-  - 空隙方向固定：`horizontalGap` = X（左右），`verticalGap` = Y（上下）；无四边内边距，从 `(0,0)` 排起。
+  - 空隙方向固定：`horizontalGap` = X（左右），`verticalGap` = Y（上下）；内容区默认占满容器（四边 `padding* = 0`）、内容默认靠左/上起排（`horizontalAlign = Left`、`verticalAlign = Top`），与旧版行为一致；对齐与内边距语义见上文第 4 条。
   - 不可见（`IsVisible() == false`）直接子节点不参与排布，自身位置尺寸不动；重新可见会经 `SetVisible` 结构脏触发重排。
   - 开启 `InkingLayout` 的拥有者自动 `SetSubtreeClip(true)`（`HasSubtreeClip()` 默认返回 `_subtreeClip`）。因此 `offset` 之外的 2px 溢出和 Grid 框外顺延**绘制被裁、线性命中和递归命中也都被裁**（本次补齐了 `InkingScene::queryHitInternal` 的祖先裁剪检查）。
 
@@ -52,6 +57,11 @@
    - Layout 记住每个直接子节点的 `{natural, 上次 applied}`：本次读到 `GetWidth/Height` 仍等于上次写入值，说明没被外部改过，继续用原自然宽；外部显式 `Resize` 改变了它则刷新自然宽。表按 flush 重建，子节点析构后旧键只参与指针地址比较、绝不解引用。
 4. **容器继承 `InkingWidget` 而非 `InkingComponent`**
    - 遵循 `docs/Todo.txt` 第 3 条（容器作为 `InkingComponent` 有焦点冲突风险），`InkingLayout` 只要求 `InkingWidget&` 拥有者（`InkingField` 也可用）。
+5. **求解写回完成后发 `layoutDoneEvent`（事件槽，2027-01-02 定稿）**
+   - 归属：事件挂在 `InkingLayout` 上（`InkingEvent<>` 公开槽），**不进 `InkingWidget`**——"布局完成"是布局组件的业务事件而非 widget 生命周期，虚钩子会污染基类。分类口径：状态变化类（尺寸/锚点/父/可见性）走 widget 虚钩子，组件业务类（点击 `clickedEvent`、布局脏 `layoutDirtyEvent`、布局完成 `layoutDoneEvent`）走事件槽。
+   - 触发点：`FlushIfDirty()` 里**实际写回完成**（走完写回循环）才 `Emit()`；容器宽高 ≤ 0 的空转求解**不触发**。返回值语义不变（空转仍返回 true，供 Scene 判定继续趟循环）。输出与上次相同时仍走完整写回路径、仍触发，只是写回幂等不标脏。
+   - 时机纪律：`Emit` 放在 `_applying` 防回路 guard 析构**之后**，订阅者内改子节点尺寸/规格能正常置脏，由同一 `FlushLayouts` 的后续趟收敛（趟数有 `kMaxLayoutPassesPerFlush` 上限，不会无限循环）；订阅者内不要同步调 `FlushNow`/`SetSpec` 自找重入。
+   - 用途：**排布后适配**——格子尺寸写回后才可读，按格子尺寸调字号、按均分结果调子内容都订阅这里，不必在 Resize/开局流程里手动追调。
 
 ## 4. 接入示例（容器持有方式）
 
@@ -69,6 +79,7 @@ private:
 ```
 - 子组件想改选项：override `GetLayoutItemMode()` 返回自己的 Data 字段（**不要**加回 `InkingAnchorData`），默认 `Unchanged`。
 - 配置改动：`_layout.SetSpec(newSpec)` 会自动标脏；也可调 `_layout.FlushNow()` 立即强制重排本层。
+- 排布后适配：订阅 `_layout.layoutDoneEvent`，在格子/子项尺寸写回后按结果调整内容（如按格子尺寸调字号）；只有实际写回才触发，0 尺寸空转不触发。
 - 拥有者析构时 `_layout` 成员析构会 `Unsubscribe` 并清掉 `InkingWidget::_layout` 回指指针。若把 `InkingLayout` 单独堆在别处，**必须保证它先于拥有者销毁**。
 
 ## 5. 边界在哪（明确不做什么）
@@ -84,8 +95,12 @@ private:
 - **位置对了但 offset 叠加不对**：确认没人绕过 setter 直接改 `_offsetX/_offsetY`，且 `parentW/parentH > 0`。
 - **每帧都在重排（性能或抖动）**：看 `layout.GetSolveCount()` 增量。静置状态下 `scene.FlushLayouts()` 连调多次增量必须为 0；若持续 >0，检查是否外部每帧 `Resize` 子节点（或三态组件每帧改自然尺寸）且与布局结果互相改变输入。
 - **超出的孩子还能看见/点到**：检查拥有者 `HasSubtreeClip()`（或外层容器是否覆盖 `HasSubtreeClip` 返回 false 忽略了 `_subtreeClip`），以及场景渲染是否开了裁剪；`InkingLayout` 默认已调 `SetSubtreeClip(true)`。
+- **`layoutDoneEvent` 没触发**：① 本层是否真的执行了写回——脏位为 false 时 `FlushIfDirty` 直接返回（没求解不触发）；② 拥有者宽高是否 ≤ 0（空转求解不触发）；③ 订阅是否挂在**持有布局的那份 `InkingLayout`** 上（另拷/另挂的不算）。注意输出与上次相同时仍走完整写回路径、仍会触发，只是写回幂等不标脏。
 
 ## 7. 本次验证记录
+
+- 2027-01-02 `layoutDoneEvent`（初版为 `InkingWidget::onLayoutDone` 虚钩子，当日按归属口径改事件槽并撤销虚函数）：`inking` + `inking_strict` 全绿零告警；既有 `InkingButtonDemo` / `InkingButtonAddDemo` 与新增 `InkingMineDemo` 重编回归自测全绿（扫雷字号跟随即该事件的验收用例：窗口 720→480→360→720，字号 26→26→17.5→26 全由订阅回调驱动，Resize 流程无手动调用）。
+- 2027-01-02 对齐/内边距字段：`inking` + `inking_strict` 全量重建零告警；`/tmp/ink_layout_probe/probe` 全绿（默认行为不变、仅 padding、双向居中、右/下对齐溢出负坐标、横向 Auto 换行整排居中、纵向居中、Grid 格子内居中+padding、场景 FlushLayouts 写回与 SetSpec 重排）。既有示例 `InkingButtonDemo` / `InkingButtonAddDemo` 自测重编通过。
 
 - 官方严格门：CMake `inking_strict` 干净全量重建通过（GCC 15.2，`-O0 -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual -Wuseless-cast -Werror`），`libinking.so` 构建通过。
 - 纯算术探针（UBSan）：93 项断言 0 失败。
