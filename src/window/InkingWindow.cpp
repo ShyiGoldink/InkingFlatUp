@@ -7,6 +7,7 @@
 #include <timeline/Timeline.h>
 #include <input/ShortcutRegistry.h>
 #include <audio/InkingAudio.h>
+#include <render/InkingRendererCleanup.h>
 
 #include <SDL3/SDL.h>
 
@@ -1461,6 +1462,7 @@ void InkingWindow::Close() {
     if (s.renderer != nullptr) {
         // 缓存契约：全局文字/图集缓存同一时刻只属于一台渲染器，销毁渲染器前必须先 ReleaseText()
         inking_detail::ReleaseText();
+        inking_detail::NotifyRendererDestroying(s.renderer);
         SDL_DestroyRenderer(s.renderer);
         s.renderer = nullptr;
     }
@@ -1569,6 +1571,7 @@ bool InkingWindow::RenderToPicture(const std::string& path, int width, int heigh
     // 缓存契约：销毁渲染器前先释放本轮的图集/纹理，避免把死句柄留在表里
     // 代价：截图后下一帧主窗口文字纹理会重烘一次，属预期行为
     inking_detail::ReleaseText();
+    inking_detail::NotifyRendererDestroying(renderer);
     SDL_DestroyRenderer(renderer);
     SDL_DestroySurface(target);
     return saved;
